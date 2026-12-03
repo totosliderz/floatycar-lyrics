@@ -27,14 +27,18 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.widget.SwitchCompat
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import android.net.Uri
+import android.widget.Toast
 import com.autolyrics.media.MediaListenerService
 import com.autolyrics.media.MediaTracker
 import com.autolyrics.model.AlbumColors
 import com.autolyrics.model.LyricsState
 import com.autolyrics.model.LyricsStatus
+import com.autolyrics.service.FloatingLyricsService
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
@@ -59,6 +63,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvFontSize: TextView
     private lateinit var switchAaKaraoke: SwitchCompat
     private lateinit var switchTranslation: SwitchCompat
+    private lateinit var switchFloatingWidget: SwitchCompat
+    private lateinit var btnFloatingWidget: Button
     private lateinit var tvAaDelay: TextView
     private lateinit var btnJumpToCurrent: Button
     private lateinit var prefs: SharedPreferences
@@ -190,6 +196,17 @@ class MainActivity : AppCompatActivity() {
         switchTranslation.isChecked = prefs.getBoolean("translation_enabled", true)
         switchTranslation.setOnCheckedChangeListener { _, isChecked ->
             prefs.edit().putBoolean("translation_enabled", isChecked).apply()
+        }
+
+        btnFloatingWidget = findViewById(R.id.btn_floating_widget)
+        switchFloatingWidget = findViewById(R.id.switch_floating_widget)
+
+        btnFloatingWidget.setOnClickListener {
+            toggleFloatingWidget(!isFloatingWidgetRunning())
+        }
+
+        switchFloatingWidget.setOnClickListener {
+            toggleFloatingWidget(switchFloatingWidget.isChecked)
         }
 
         findViewById<Button>(R.id.btn_aa_delay_minus).setOnClickListener {
@@ -479,6 +496,68 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         updatePermissionUi()
+        updateFloatingWidgetUi()
+    }
+
+    private fun isFloatingWidgetRunning(): Boolean {
+        val running = FloatingLyricsService.isRunning
+        val prefRunning = prefs.getBoolean("floating_widget_running", false)
+        if (!running && prefRunning) {
+            prefs.edit().putBoolean("floating_widget_running", false).apply()
+        }
+        return running
+    }
+
+    private fun toggleFloatingWidget(enable: Boolean) {
+        if (enable) {
+            if (!Settings.canDrawOverlays(this)) {
+                Toast.makeText(
+                    this,
+                    "Please grant 'Display over other apps' permission",
+                    Toast.LENGTH_LONG
+                ).show()
+                updateFloatingWidgetUi()
+                try {
+                    val intent = Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:$packageName")
+                    )
+                    startActivity(intent)
+                } catch (e: Exception) {
+                    Toast.makeText(this, "Error opening overlay settings", Toast.LENGTH_SHORT).show()
+                }
+                return
+            }
+            try {
+                val serviceIntent = Intent(this, FloatingLyricsService::class.java)
+                ContextCompat.startForegroundService(this, serviceIntent)
+                Toast.makeText(this, "Floating lyrics window started", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                Toast.makeText(this, "Could not start overlay: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+            }
+        } else {
+            val serviceIntent = Intent(this, FloatingLyricsService::class.java)
+            stopService(serviceIntent)
+            prefs.edit().putBoolean("floating_widget_running", false).apply()
+            Toast.makeText(this, "Floating lyrics window stopped", Toast.LENGTH_SHORT).show()
+        }
+        handler.postDelayed({ updateFloatingWidgetUi() }, 300)
+    }
+
+    private fun updateFloatingWidgetUi() {
+        val isRunning = isFloatingWidgetRunning()
+        switchFloatingWidget.isChecked = isRunning
+        if (isRunning) {
+            btnFloatingWidget.backgroundTintList = android.content.res.ColorStateList.valueOf(
+                Color.parseColor("#4A2A6E")
+            )
+            btnFloatingWidget.setTextColor(Color.parseColor("#EEDDFF"))
+        } else {
+            btnFloatingWidget.backgroundTintList = android.content.res.ColorStateList.valueOf(
+                Color.parseColor("#2A2A3E")
+            )
+            btnFloatingWidget.setTextColor(Color.parseColor("#CCCCDD"))
+        }
     }
 
     override fun onDestroy() {

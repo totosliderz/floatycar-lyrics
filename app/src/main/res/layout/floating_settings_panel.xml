@@ -1,0 +1,209 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Full-screen scrim: tapping outside the card closes the panel -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/settings_scrim"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#33000000"
+    android:clickable="true"
+    android:focusable="true">
+
+    <LinearLayout
+        android:id="@+id/settings_card"
+        android:layout_width="260dp"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:orientation="vertical"
+        android:background="@drawable/bg_floating_widget"
+        android:padding="14dp"
+        android:elevation="12dp"
+        android:clickable="true"
+        android:focusable="true">
+
+        <!-- Header -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingBottom="10dp">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Ajustes"
+                android:textColor="#E0E0FF"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btn_settings_close"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:gravity="center"
+                android:text="✕"
+                android:textColor="#8888AA"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:clickable="true"
+                android:focusable="true" />
+        </LinearLayout>
+
+        <!-- Toggles -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingBottom="10dp">
+
+            <TextView
+                android:id="@+id/btn_toggle_info"
+                android:layout_width="wrap_content"
+                android:layout_height="28dp"
+                android:text="🎵 Info ON"
+                android:textSize="11sp"
+                android:textColor="#CCCCDD"
+                android:background="@drawable/bg_source_pill"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:gravity="center"
+                android:clickable="true"
+                android:focusable="true"
+                android:layout_marginEnd="8dp" />
+
+            <TextView
+                android:id="@+id/btn_toggle_controls"
+                android:layout_width="wrap_content"
+                android:layout_height="28dp"
+                android:text="⏯ Controles OFF"
+                android:textSize="11sp"
+                android:textColor="#CCCCDD"
+                android:background="@drawable/bg_source_pill"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:gravity="center"
+                android:clickable="true"
+                android:focusable="true" />
+        </LinearLayout>
+
+        <!-- Font size -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingBottom="10dp">
+
+            <TextView
+                android:layout_width="64dp"
+                android:layout_height="wrap_content"
+                android:text="Tamaño"
+                android:textColor="#8888AA"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/btn_font_minus"
+                android:layout_width="32dp"
+                android:layout_height="26dp"
+                android:gravity="center"
+                android:text="A−"
+                android:textColor="#E0E0FF"
+                android:textSize="12sp"
+                android:background="@drawable/bg_source_pill"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/tv_font_size_val"
+                android:layout_width="44dp"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="14sp"
+                android:textColor="#CCCCDD"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/btn_font_plus"
+                android:layout_width="32dp"
+                android:layout_height="26dp"
+                android:gravity="center"
+                android:text="A+"
+                android:textColor="#E0E0FF"
+                android:textSize="12sp"
+                android:background="@drawable/bg_source_pill"
+                android:clickable="true"
+                android:focusable="true" />
+        </LinearLayout>
+
+        <!-- Color -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingBottom="10dp">
+
+            <TextView
+                android:layout_width="64dp"
+                android:layout_height="wrap_content"
+                android:text="Color"
+                android:textColor="#8888AA"
+                android:textSize="11sp" />
+
+            <View android:id="@+id/color_yellow" android:layout_width="22dp" android:layout_height="22dp"
+                android:background="#FFD54F" android:clickable="true" android:focusable="true"
+                android:layout_marginEnd="7dp" />
+            <View android:id="@+id/color_white" android:layout_width="22dp" android:layout_height="22dp"
+                android:background="#FFFFFF" android:clickable="true" android:focusable="true"
+                android:layout_marginEnd="7dp" />
+            <View android:id="@+id/color_cyan" android:layout_width="22dp" android:layout_height="22dp"
+                android:background="#00E5FF" android:clickable="true" android:focusable="true"
+                android:layout_marginEnd="7dp" />
+            <View android:id="@+id/color_green" android:layout_width="22dp" android:layout_height="22dp"
+                android:background="#00E676" android:clickable="true" android:focusable="true"
+                android:layout_marginEnd="7dp" />
+            <View android:id="@+id/color_pink" android:layout_width="22dp" android:layout_height="22dp"
+                android:background="#FF4081" android:clickable="true" android:focusable="true"
+                android:layout_marginEnd="7dp" />
+            <View android:id="@+id/color_orange" android:layout_width="22dp" android:layout_height="22dp"
+                android:background="#FF9100" android:clickable="true" android:focusable="true" />
+        </LinearLayout>
+
+        <!-- Transparency slider -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <TextView
+                android:layout_width="64dp"
+                android:layout_height="wrap_content"
+                android:text="Opacidad"
+                android:textColor="#8888AA"
+                android:textSize="11sp" />
+
+            <SeekBar
+                android:id="@+id/seek_bg_alpha"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:max="100"
+                android:progressTint="#FFD54F"
+                android:thumbTint="#FFD54F"
+                android:progressBackgroundTint="#55FFFFFF" />
+
+            <TextView
+                android:id="@+id/tv_bg_alpha_val"
+                android:layout_width="38dp"
+                android:layout_height="wrap_content"
+                android:gravity="end"
+                android:text="93%"
+                android:textColor="#CCCCDD"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+    </LinearLayout>
+</FrameLayout>

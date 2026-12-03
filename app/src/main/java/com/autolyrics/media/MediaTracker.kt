@@ -117,6 +117,28 @@ class MediaTracker private constructor(context: Context) {
         activeController?.transportControls?.play()
     }
 
+    /** Package of the app that owns the current media session (e.g. com.spotify.music). */
+    val activePackageName: String?
+        get() = activeController?.packageName
+
+    fun playPause() {
+        val controller = activeController ?: return
+        val pbState = controller.playbackState?.state
+        if (pbState == PlaybackState.STATE_PLAYING) {
+            controller.transportControls.pause()
+        } else {
+            controller.transportControls.play()
+        }
+    }
+
+    fun skipToNext() {
+        activeController?.transportControls?.skipToNext()
+    }
+
+    fun skipToPrevious() {
+        activeController?.transportControls?.skipToPrevious()
+    }
+
     fun setOffset(ms: Long) {
         lyricsOffsetMs = ms
         prefs.edit().putLong("lyrics_offset_ms", lyricsOffsetMs).apply()

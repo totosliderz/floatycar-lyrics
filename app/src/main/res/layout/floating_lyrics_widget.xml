@@ -1,0 +1,172 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/layout_floating_root"
+    android:layout_width="280dp"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_floating_widget"
+    android:paddingStart="12dp"
+    android:paddingEnd="12dp"
+    android:paddingTop="8dp"
+    android:paddingBottom="10dp"
+    android:elevation="8dp">
+
+    <!-- Content Container -->
+    <LinearLayout
+        android:id="@+id/layout_content_container"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <!-- Header bar: app icon, source app icon, track info, edit button, close button -->
+        <LinearLayout
+            android:id="@+id/layout_floating_header"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingBottom="4dp">
+
+            <!-- Opens Auto Lyrics -->
+            <ImageView
+                android:id="@+id/btn_open_app"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:padding="5dp"
+                android:src="@drawable/ic_lyrics"
+                android:contentDescription="Abrir Auto Lyrics"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <!-- Opens the app that is playing (Spotify, YouTube Music…) -->
+            <ImageView
+                android:id="@+id/btn_open_source"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:padding="4dp"
+                android:contentDescription="Abrir reproductor"
+                android:clickable="true"
+                android:focusable="true"
+                android:layout_marginEnd="4dp"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/tv_floating_track"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Auto Lyrics"
+                android:textColor="#AAAACC"
+                android:textSize="11sp"
+                android:fontFamily="sans-serif-medium"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:layout_marginStart="2dp" />
+
+            <!-- Opens the settings panel -->
+            <TextView
+                android:id="@+id/btn_edit_floating"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
+                android:gravity="center"
+                android:text="✏"
+                android:textColor="#AAAACC"
+                android:textSize="13sp"
+                android:clickable="true"
+                android:focusable="true"
+                android:layout_marginEnd="2dp" />
+
+            <!-- Close button -->
+            <TextView
+                android:id="@+id/btn_close_floating"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
+                android:gravity="center"
+                android:text="✕"
+                android:textColor="#8888AA"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:clickable="true"
+                android:focusable="true" />
+        </LinearLayout>
+
+        <!-- Lyrics: several lines, as many as fit in the window -->
+        <TextView
+            android:id="@+id/tv_floating_lyric"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:text="Play a song to see lyrics"
+            android:textColor="#FFD54F"
+            android:textSize="14sp"
+            android:fontFamily="sans-serif"
+            android:gravity="center"
+            android:lineSpacingMultiplier="1.1"
+            android:paddingTop="2dp"
+            android:paddingBottom="2dp" />
+
+        <!-- Persistent Media Controls Bar (Shown when Controles toggle is ON) -->
+        <LinearLayout
+            android:id="@+id/layout_persistent_controls"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center"
+            android:paddingTop="4dp"
+            android:paddingBottom="2dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/btn_media_prev"
+                android:layout_width="32dp"
+                android:layout_height="28dp"
+                android:gravity="center"
+                android:text="⏮"
+                android:textColor="#E0E0FF"
+                android:textSize="15sp"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/btn_media_play_pause"
+                android:layout_width="36dp"
+                android:layout_height="28dp"
+                android:gravity="center"
+                android:text="⏯"
+                android:textColor="#FFD54F"
+                android:textSize="16sp"
+                android:textStyle="bold"
+                android:clickable="true"
+                android:focusable="true"
+                android:layout_marginStart="8dp"
+                android:layout_marginEnd="8dp" />
+
+            <TextView
+                android:id="@+id/btn_media_next"
+                android:layout_width="32dp"
+                android:layout_height="28dp"
+                android:gravity="center"
+                android:text="⏭"
+                android:textColor="#E0E0FF"
+                android:textSize="15sp"
+                android:clickable="true"
+                android:focusable="true" />
+        </LinearLayout>
+
+    </LinearLayout>
+
+    <!-- Bottom-Right Resize Handle -->
+    <TextView
+        android:id="@+id/btn_resize_floating"
+        android:layout_width="22dp"
+        android:layout_height="22dp"
+        android:layout_alignParentEnd="true"
+        android:layout_alignParentBottom="true"
+        android:gravity="center"
+        android:text="⇲"
+        android:textColor="#8888AA"
+        android:textSize="13sp"
+        android:textStyle="bold"
+        android:clickable="true"
+        android:focusable="true" />
+
+</RelativeLayout>

@@ -10,6 +10,30 @@ An Android Auto app that displays synced lyrics for the currently playing song, 
 - **Automatic song detection** — picks up whatever is playing via media session APIs
 - **Multi-strategy lyrics lookup** — tries exact match first, falls back to keyword search
 
+## What's new in this fork (FloatyCar Lyrics)
+
+This is a fork of [efrayim-dev/auto-lyrics](https://github.com/efrayim-dev/auto-lyrics) with these additions:
+
+### Floating lyrics window
+A window that floats over other apps (needs the *Display over other apps* permission). Turn it on with the button or switch on the main screen.
+
+- **Drag** it anywhere and **resize** it with the ⇲ handle in the bottom-right corner. Position and size are remembered.
+- **Several lyric lines at once.** The bigger the window, the more lines it shows around the current one. The current line is bold and in your chosen color, and the rest are dimmer. If there's a translation, it appears under the current line.
+- **Media controls** (previous / play-pause / next), which you can show or hide.
+- **🎵 button**: opens Auto Lyrics.
+- **Player button**: next to the 🎵 you see the icon of the app that is playing (Spotify, YouTube Music…). Tap it to open that app.
+
+### Settings in their own window
+Tap ✏ to open a small panel separate from the lyrics window. Changes apply **in real time** while the lyrics keep playing behind it. Close it with ✕ or by tapping outside it.
+
+- Show or hide the song info and the media controls
+- Font size
+- Lyric color
+- **Opacity slider** for the background (10%–100%)
+
+### Android Auto: buttons from the music app
+Extra buttons from the music app, such as Spotify's "Like", shuffle or repeat, are copied into the Android Auto lyrics screen so you can use them without leaving it.
+
 ## Architecture
 
 ```

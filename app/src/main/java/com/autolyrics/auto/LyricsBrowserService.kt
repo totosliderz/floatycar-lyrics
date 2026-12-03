@@ -557,7 +557,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
             0L
         }
 
-        return PlaybackStateCompat.Builder()
+        val builder = PlaybackStateCompat.Builder()
             .setState(pbState, position, if (state.isPlaying) 1.0f else 0f)
             .setActions(
                 PlaybackStateCompat.ACTION_PLAY or
@@ -567,7 +567,52 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
                 PlaybackStateCompat.ACTION_PLAY_PAUSE or
                 PlaybackStateCompat.ACTION_SEEK_TO
             )
-            .build()
+
+        // Copia los botones extra de la app de música (p. ej. "Me gusta" de Spotify)
+        // para que aparezcan también en Android Auto mientras se ven las letras.
+        mirroredCustomActions().forEach { builder.addCustomAction(it) }
+
+        return builder.build()
+    }
+
+    // --- Botones extra copiados de la app de música (favoritos, aleatorio, etc.) ---
+
+    private fun mirroredCustomActions(): List<PlaybackStateCompat.CustomAction> {
+        val source = try {
+            getActiveMediaController()?.playbackState?.customActions
+        } catch (_: Exception) {
+            null
+        } ?: return emptyList()
+
+        return source.mapNotNull { action ->
+            val name = action.name?.toString()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            PlaybackStateCompat.CustomAction.Builder(action.action, name, iconFor(action.action, name))
+                .setExtras(action.extras)
+                .build()
+        }
+    }
+
+    // Los íconos de la otra app no se pueden usar desde aquí, así que se elige
+    // uno propio según el nombre o el id del botón.
+    private fun iconFor(actionId: String, name: String): Int {
+        val text = "$actionId $name".lowercase()
+        val isLike = listOf("like", "heart", "favor", "save", "library", "gusta", "guardar", "biblioteca", "colecci")
+            .any { it in text }
+        val isRemove = listOf("remove", "unlike", "unsave", "quitar", "eliminar", "remover", "saved", "liked_state")
+            .any { it in text }
+        return when {
+            isLike && isRemove -> com.autolyrics.R.drawable.ic_aa_heart_filled
+            isLike -> com.autolyrics.R.drawable.ic_aa_heart
+            "shuffle" in text || "aleatori" in text -> com.autolyrics.R.drawable.ic_aa_shuffle
+            "repeat" in text || "repetir" in text -> com.autolyrics.R.drawable.ic_aa_repeat
+            else -> com.autolyrics.R.drawable.ic_aa_action
+        }
+    }
+
+    private fun refreshPlaybackStateSoon() {
+        handler.postDelayed({
+            mediaSession.setPlaybackState(buildPlaybackState(mediaTracker.state.value))
+        }, 400)
     }
 
     // --- Throttled browse tree updates ---
@@ -702,6 +747,12 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
 
         override fun onSeekTo(pos: Long) {
             getActiveMediaController()?.transportControls?.seekTo(pos)
+        }
+
+        override fun onCustomAction(action: String?, extras: Bundle?) {
+            if (action == null) return
+            getActiveMediaController()?.transportControls?.sendCustomAction(action, extras)
+            refreshPlaybackStateSoon()
         }
 
         override fun onPlayFromMediaId(mediaId: String?, extras: Bundle?) {
