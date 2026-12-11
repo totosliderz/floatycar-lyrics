@@ -306,7 +306,7 @@ class MediaTracker private constructor(context: Context) {
                     }
                 }
 
-                val result = fetchFromSyncLrc(track) ?: fetchFromLrcLib(track)
+                val result = fetchBest(track)
 
                 withContext(Dispatchers.Main) {
                     if (_state.value.track != track) return@withContext
@@ -375,7 +375,7 @@ class MediaTracker private constructor(context: Context) {
                     if (lyricsCache.get(title, artist) != null) return@launch
 
                     val nextTrack = TrackInfo(title, artist, "", 0)
-                    val result = fetchFromSyncLrc(nextTrack) ?: fetchFromLrcLib(nextTrack)
+                    val result = fetchBest(nextTrack)
                     if (result != null) {
                         lyricsCache.put(title, artist, result.lines, result.status, result.source)
                     }
@@ -392,6 +392,18 @@ class MediaTracker private constructor(context: Context) {
         val status: LyricsStatus,
         val source: String
     )
+
+    /**
+     * Synced lyrics from any source win over plain ones: a plain result from SyncLRC must not
+     * stop LRCLIB from being asked for a synced version. Plain lyrics are the fallback.
+     */
+    private fun fetchBest(track: TrackInfo): FetchResult? {
+        val syncLrc = fetchFromSyncLrc(track)
+        if (syncLrc?.status == LyricsStatus.FOUND) return syncLrc
+        val lrcLib = fetchFromLrcLib(track)
+        if (lrcLib?.status == LyricsStatus.FOUND) return lrcLib
+        return syncLrc ?: lrcLib
+    }
 
     private fun fetchFromSyncLrc(track: TrackInfo): FetchResult? {
         val result = try {

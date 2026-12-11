@@ -1,6 +1,7 @@
 package com.autolyrics.media
 
 import android.content.ComponentName
+import android.content.Context
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
@@ -54,18 +55,40 @@ class MediaListenerService : NotificationListenerService() {
         } catch (_: SecurityException) { }
     }
 
-    private fun pickBestSession(controllers: List<MediaController>?) {
-        val filtered = controllers?.filter { it.packageName != packageName }
-        if (filtered.isNullOrEmpty()) {
-            MediaTracker.getInstance(this).onMediaSessionChanged(null)
-            return
+    private fun pickBestSession(controllers: List<MediaController>?) = pickBestSession(this, controllers)
+
+    companion object {
+        /**
+         * Picks up the current media session without waiting for the listener to connect,
+         * e.g. when the Android Auto screen opens right after the app was (re)started. Also asks
+         * the system to rebind the listener so later session changes keep arriving.
+         */
+        fun refresh(context: Context) {
+            val component = ComponentName(context, MediaListenerService::class.java)
+            try {
+                val manager = context.getSystemService(MEDIA_SESSION_SERVICE) as MediaSessionManager
+                pickBestSession(context, manager.getActiveSessions(component))
+            } catch (_: SecurityException) {
+                return // notification access not granted
+            }
+            try {
+                requestRebind(component)
+            } catch (_: Exception) { }
         }
 
-        val playing = filtered.firstOrNull { controller ->
-            controller.playbackState?.state == PlaybackState.STATE_PLAYING
-        }
+        private fun pickBestSession(context: Context, controllers: List<MediaController>?) {
+            val filtered = controllers?.filter { it.packageName != context.packageName }
+            if (filtered.isNullOrEmpty()) {
+                MediaTracker.getInstance(context).onMediaSessionChanged(null)
+                return
+            }
 
-        val best = playing ?: filtered.first()
-        MediaTracker.getInstance(this).onMediaSessionChanged(best)
+            val playing = filtered.firstOrNull { controller ->
+                controller.playbackState?.state == PlaybackState.STATE_PLAYING
+            }
+
+            val best = playing ?: filtered.first()
+            MediaTracker.getInstance(context).onMediaSessionChanged(best)
+        }
     }
 }

@@ -67,7 +67,9 @@ object LrcLibClient {
         }
         if (plainResult != null) return plainResult
 
-        return null
+        // Priority 6: any plain lyrics. Plain text does not depend on timing, so a different
+        // duration (live or remastered versions) does not matter here.
+        return searchResults.firstOrNull { !it.plainLyrics.isNullOrBlank() }
     }
 
     private fun withinDuration(result: LrcLibResponse, durationSec: Int): Boolean {

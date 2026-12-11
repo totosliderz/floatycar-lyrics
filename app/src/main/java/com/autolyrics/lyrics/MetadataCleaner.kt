@@ -24,9 +24,21 @@ object MetadataCleaner {
             Regex("""\s*[\(\[].*?\b(official|video|lyric|audio|visualizer|live|acoustic)\b.*?[\)\]]""", RegexOption.IGNORE_CASE),
             ""
         )
+        // Spotify-style version suffixes: "Song - Live", "Song - Remastered 2011",
+        // "Song - Live at Wembley", "Song - Radio Edit".
+        s = s.replace(DASH_VERSION_SUFFIX, "")
+        s = s.replace(DASH_YEAR_SUFFIX, "")
         s = removeQualityTags(s)
         return s.trim().ifBlank { raw.trim() }
     }
+
+    private val DASH_VERSION_SUFFIX = Regex(
+        """\s+[-–—]\s+[^-–—]*\b(live|remaster(ed)?|acoustic|radio\s+edit|single\s+version|album\s+version|mono|stereo|demo|unplugged)\b[^-–—]*$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    /** Reissue year: "Song - 2026". */
+    private val DASH_YEAR_SUFFIX = Regex("""\s+[-–—]\s+(19|20)\d\d\s*$""")
 
     fun cleanAlbum(raw: String): String {
         var s = raw.trim()

@@ -8,6 +8,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 
+    <!-- Android Auto full-screen lyrics view (navigation surface) -->
+    <uses-permission android:name="androidx.car.app.NAVIGATION_TEMPLATES" />
+    <uses-permission android:name="androidx.car.app.ACCESS_SURFACE" />
+
     <!-- Needed to show the icon of, and open, the music app that is playing -->
     <queries>
         <intent>
@@ -62,6 +66,22 @@
                 <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
+
+        <!-- Android Auto full-screen lyrics view. Declared as navigation to get a drawing
+             surface: personal / sideload use only (not accepted by Google Play). -->
+        <service
+            android:name=".car.LyricsCarAppService"
+            android:exported="true"
+            android:label="Letras">
+            <intent-filter>
+                <action android:name="androidx.car.app.CarAppService" />
+                <category android:name="androidx.car.app.category.NAVIGATION" />
+            </intent-filter>
+        </service>
+
+        <meta-data
+            android:name="androidx.car.app.minCarApiLevel"
+            android:value="1" />
 
         <!-- Floating Lyrics Widget Service -->
         <service
