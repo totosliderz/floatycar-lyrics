@@ -27,6 +27,8 @@ import kotlinx.coroutines.flow.asStateFlow
 
 class MediaTracker private constructor(context: Context) {
 
+    private val appContext: Context = context.applicationContext
+
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private val handler = Handler(Looper.getMainLooper())
     private val prefs: SharedPreferences =
@@ -95,7 +97,10 @@ class MediaTracker private constructor(context: Context) {
         }
 
         override fun onSessionDestroyed() {
+            // The music app may replace its session (e.g. when Android Auto connects): look for
+            // the new one right away instead of staying on "no media".
             onMediaSessionChanged(null)
+            handler.post { MediaListenerService.refresh(appContext) }
         }
     }
 
@@ -195,6 +200,10 @@ class MediaTracker private constructor(context: Context) {
     }
 
     fun onMediaSessionChanged(controller: MediaController?) {
+        if (controller != null && controller.sessionToken == activeController?.sessionToken) {
+            // Same session as before (picked again on every notification): nothing to switch.
+            return
+        }
         activeController?.unregisterCallback(mediaCallback)
         activeController = controller
 

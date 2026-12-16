@@ -13,6 +13,7 @@ import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
 import androidx.media.MediaBrowserServiceCompat
+import com.autolyrics.media.MediaListenerService
 import com.autolyrics.media.MediaTracker
 import com.autolyrics.model.LyricLine
 import com.autolyrics.model.LyricsState
@@ -117,6 +118,8 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
             while (isActive) {
                 delay(SESSION_REFRESH_MS)
                 val state = mediaTracker.state.value
+                // No song detected: look for the music app's session again (see LyricsCarScreen).
+                if (state.track == null) MediaListenerService.refresh(this@LyricsBrowserService)
                 if (state.isPlaying && state.track != null) {
                     mediaSession.isActive = true
                     mediaSession.setPlaybackState(buildPlaybackState(state))
