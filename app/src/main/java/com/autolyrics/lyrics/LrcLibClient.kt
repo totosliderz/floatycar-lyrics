@@ -24,7 +24,9 @@ object LrcLibClient {
         @SerializedName("trackName") val trackName: String?,
         @SerializedName("artistName") val artistName: String?,
         @SerializedName("albumName") val albumName: String?,
-        @SerializedName("duration") val duration: Int?,
+        // Seconds; LRCLIB often sends decimals (253.497542): an Int here made Gson fail on the
+        // whole response, so songs with such entries (often the plain-only ones) got no lyrics.
+        @SerializedName("duration") val duration: Double?,
         @SerializedName("instrumental") val instrumental: Boolean?,
         @SerializedName("plainLyrics") val plainLyrics: String?,
         @SerializedName("syncedLyrics") val syncedLyrics: String?
@@ -36,45 +38,50 @@ object LrcLibClient {
         albumName: String,
         durationSec: Int
     ): LrcLibResponse? {
-        // Priority 1: exact match with synced lyrics
-        if (durationSec > 0 && albumName.isNotBlank()) {
-            val exact = getExact(trackName, artistName, albumName, durationSec)
-            if (exact?.syncedLyrics != null) return exact
-        }
+        // Exact matches (each asked once; /get returns synced and plain lyrics together).
+        val exact = if (durationSec > 0 && albumName.isNotBlank()) {
+            getExact(trackName, artistName, albumName, durationSec)
+        } else null
+        if (exact?.syncedLyrics != null) return exact
 
-        // Priority 2: search for synced lyrics (duration-guarded)
-        val searchResults = searchAll(trackName, artistName)
-        val syncedResult = searchResults.firstOrNull {
-            it.syncedLyrics != null && withinDuration(it, durationSec)
+        // Search for synced lyrics (duration-guarded).
+        var searchResults = searchAll(trackName, artistName)
+        if (searchResults.none { it.hasLyrics() }) {
+            // The strict search (title + artist fields) misses when the player's metadata differs
+            // from LRCLIB's: try a free-text search before giving up.
+            val wanted = normalize(trackName)
+            searchResults = searchFree("$artistName $trackName".trim()).filter {
+                val found = normalize(it.trackName ?: "")
+                found.isNotEmpty() && wanted.isNotEmpty() && (found.contains(wanted) || wanted.contains(found))
+            }
         }
-        if (syncedResult != null) return syncedResult
+        searchResults.firstOrNull { it.syncedLyrics != null && withinDuration(it, durationSec) }
+            ?.let { return it }
 
-        // Priority 3: exact match without album for synced lyrics
-        if (durationSec > 0) {
-            val exactNoAlbum = getExact(trackName, artistName, "", durationSec)
-            if (exactNoAlbum?.syncedLyrics != null) return exactNoAlbum
-        }
+        val exactNoAlbum = if (durationSec > 0) getExact(trackName, artistName, "", durationSec) else null
+        if (exactNoAlbum?.syncedLyrics != null) return exactNoAlbum
 
-        // Priority 4: exact match with any lyrics (including plain)
-        if (durationSec > 0 && albumName.isNotBlank()) {
-            val exact = getExact(trackName, artistName, albumName, durationSec)
-            if (exact?.plainLyrics != null) return exact
-        }
-
-        // Priority 5: search result with plain lyrics (duration-guarded)
-        val plainResult = searchResults.firstOrNull {
-            it.plainLyrics != null && withinDuration(it, durationSec)
-        }
-        if (plainResult != null) return plainResult
-
-        // Priority 6: any plain lyrics. Plain text does not depend on timing, so a different
-        // duration (live or remastered versions) does not matter here.
+        // Plain lyrics: exact matches first, then search results close in duration, then any.
+        // Plain text does not depend on timing, so a different duration (live or remastered
+        // versions) does not matter for the last step.
+        if (!exact?.plainLyrics.isNullOrBlank()) return exact
+        if (!exactNoAlbum?.plainLyrics.isNullOrBlank()) return exactNoAlbum
+        searchResults.firstOrNull { !it.plainLyrics.isNullOrBlank() && withinDuration(it, durationSec) }
+            ?.let { return it }
         return searchResults.firstOrNull { !it.plainLyrics.isNullOrBlank() }
     }
 
+    /** Lowercase letters and digits only, for comparing titles. */
+    private fun normalize(s: String): String =
+        java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD)
+            .filter { it.isLetterOrDigit() }
+
+    private fun LrcLibResponse.hasLyrics() =
+        !syncedLyrics.isNullOrBlank() || !plainLyrics.isNullOrBlank()
+
     private fun withinDuration(result: LrcLibResponse, durationSec: Int): Boolean {
         if (durationSec <= 0 || result.duration == null) return true
-        return kotlin.math.abs(result.duration - durationSec) <= 10
+        return kotlin.math.abs(result.duration - durationSec) <= 10.0
     }
 
     private fun getExact(
@@ -112,9 +119,20 @@ object LrcLibClient {
         if (artistName.isNotBlank()) {
             urlBuilder.addQueryParameter("artist_name", artistName)
         }
+        return search(urlBuilder.build())
+    }
 
+    /** Free-text search over title, artist and album. */
+    private fun searchFree(query: String): List<LrcLibResponse> {
+        if (query.isBlank()) return emptyList()
+        return search(
+            "$BASE_URL/search".toHttpUrl().newBuilder().addQueryParameter("q", query).build()
+        )
+    }
+
+    private fun search(url: okhttp3.HttpUrl): List<LrcLibResponse> {
         val request = Request.Builder()
-            .url(urlBuilder.build())
+            .url(url)
             .header("User-Agent", USER_AGENT)
             .build()
 

@@ -426,21 +426,15 @@ class MediaTracker private constructor(context: Context) {
                 val lines = LrcParser.parseKaraoke(result.lyrics)
                 val hasRealText = lines.any { it.text != "♪" && it.text.isNotBlank() }
                 if (hasRealText) FetchResult(lines, LyricsStatus.FOUND, "SyncLRC · Karaoke")
-                else null
+                else plainResult(result.lyrics, "SyncLRC · Plain")
             }
             SyncLrcClient.LyricsType.SYNCED -> {
                 val lines = LrcParser.parse(result.lyrics)
                 val hasRealText = lines.any { it.text != "♪" && it.text.isNotBlank() }
                 if (hasRealText) FetchResult(lines, LyricsStatus.FOUND, "SyncLRC · Synced")
-                else null
+                else plainResult(result.lyrics, "SyncLRC · Plain")
             }
-            SyncLrcClient.LyricsType.PLAIN -> {
-                val lines = result.lyrics.lines()
-                    .filter { it.isNotBlank() }
-                    .map { text -> LyricLine(0L, text) }
-                if (lines.isNotEmpty()) FetchResult(lines, LyricsStatus.PLAIN_ONLY, "SyncLRC · Plain")
-                else null
-            }
+            SyncLrcClient.LyricsType.PLAIN -> plainResult(result.lyrics, "SyncLRC · Plain")
         }
     }
 
@@ -464,14 +458,23 @@ class MediaTracker private constructor(context: Context) {
             if (hasRealText) return FetchResult(lines, LyricsStatus.FOUND, "LRCLIB · Synced")
         }
 
-        if (result.plainLyrics != null) {
-            val lines = result.plainLyrics.lines()
-                .filter { it.isNotBlank() }
-                .map { text -> LyricLine(0L, text) }
-            if (lines.isNotEmpty()) return FetchResult(lines, LyricsStatus.PLAIN_ONLY, "LRCLIB · Plain")
+        if (!result.plainLyrics.isNullOrBlank()) {
+            plainResult(result.plainLyrics, "LRCLIB · Plain")?.let { return it }
         }
+        // Synced lyrics that could not be parsed are still readable as plain text.
+        return result.syncedLyrics?.let { plainResult(it, "LRCLIB · Plain") }
+    }
 
-        return null
+    /**
+     * Plain (unsynced) lyrics from [text]: one line per non-blank line, with any LRC tags
+     * (timestamps, [ar:...] headers, <word> times) removed. Null if no text is left.
+     */
+    private fun plainResult(text: String, source: String): FetchResult? {
+        val lines = text.lines()
+            .map { it.replace(LRC_TAG, "").replace(WORD_TAG, "").trim() }
+            .filter { it.isNotBlank() }
+            .map { LyricLine(0L, it) }
+        return if (lines.isNotEmpty()) FetchResult(lines, LyricsStatus.PLAIN_ONLY, source) else null
     }
 
     private fun translateIfNeeded(lines: List<LyricLine>, track: TrackInfo) {
@@ -494,6 +497,8 @@ class MediaTracker private constructor(context: Context) {
 
     companion object {
         private const val CACHE_REFRESH_MS = 7L * 24 * 60 * 60 * 1000
+        private val LRC_TAG = Regex("""\[[^\]]*]""")
+        private val WORD_TAG = Regex("""<\d{1,2}:\d{2}(\.\d{1,3})?>""")
 
         @Volatile
         private var instance: MediaTracker? = null

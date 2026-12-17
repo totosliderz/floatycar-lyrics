@@ -93,6 +93,19 @@ class LyricsCarScreen(carContext: CarContext) : Screen(carContext) {
                     .setOnClickListener { tracker.adjustOffset(500) }
                     .build()
             )
+            // Text size (NavigationTemplate's action strip holds up to 4 actions).
+            .addAction(
+                Action.Builder()
+                    .setTitle("A−")
+                    .setOnClickListener { renderer.changeTextSize(-1) }
+                    .build()
+            )
+            .addAction(
+                Action.Builder()
+                    .setTitle("A+")
+                    .setOnClickListener { renderer.changeTextSize(1) }
+                    .build()
+            )
             .build()
         val builder = NavigationTemplate.Builder().setActionStrip(strip)
         if (plainMode) {
