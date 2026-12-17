@@ -32,6 +32,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.ImageView
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
@@ -62,6 +63,7 @@ class FloatingLyricsService : Service() {
 
     private lateinit var tvTrackInfo: TextView
     private lateinit var tvLyricText: TextView
+    private lateinit var svLyrics: ScrollView
     private lateinit var btnClose: View
     private lateinit var btnEdit: TextView
     private lateinit var btnResize: View
@@ -88,6 +90,8 @@ class FloatingLyricsService : Service() {
 
     private var lastState: LyricsState = LyricsState()
     private var lastRenderKey: Any? = null
+    private var plainMode = false
+    private var plainTrack: Any? = null
     private var sourcePackage: String? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -173,6 +177,7 @@ class FloatingLyricsService : Service() {
 
             tvTrackInfo = view.findViewById(R.id.tv_floating_track)
             tvLyricText = view.findViewById(R.id.tv_floating_lyric)
+            svLyrics = view.findViewById(R.id.sv_floating_lyric)
             btnClose = view.findViewById(R.id.btn_close_floating)
             btnEdit = view.findViewById(R.id.btn_edit_floating)
             btnResize = view.findViewById(R.id.btn_resize_floating)
@@ -405,7 +410,14 @@ class FloatingLyricsService : Service() {
 
     @SuppressLint("ClickableViewAccessibility")
     private fun setupDragListener() {
-        floatingView?.setOnTouchListener { _, event ->
+        val drag = View.OnTouchListener { _, event -> onDragTouch(event) }
+        floatingView?.setOnTouchListener(drag)
+        // The lyrics area scrolls plain lyrics by hand; otherwise it moves the window too.
+        svLyrics.setOnTouchListener { v, event -> if (plainMode) false else drag.onTouch(v, event) }
+    }
+
+    private fun onDragTouch(event: MotionEvent): Boolean {
+        return run {
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     initialX = layoutParams.x
@@ -527,22 +539,41 @@ class FloatingLyricsService : Service() {
             LyricsStatus.NO_MEDIA -> "Play a song to see lyrics"
             LyricsStatus.LOADING -> "Loading lyrics…"
             LyricsStatus.NOT_FOUND -> "No lyrics found"
-            LyricsStatus.ERROR -> "Error fetching lyrics"
-            LyricsStatus.PLAIN_ONLY -> "Lyrics available (unsynced)"
+            LyricsStatus.ERROR -> "No connection"
+            LyricsStatus.PLAIN_ONLY -> if (state.lines.isEmpty()) "No lyrics found" else null
             LyricsStatus.FOUND -> if (state.lines.isEmpty()) "Waiting for lyrics..." else null
         }
 
         val availW = tvLyricText.width - tvLyricText.paddingLeft - tvLyricText.paddingRight
-        val availH = tvLyricText.height - tvLyricText.paddingTop - tvLyricText.paddingBottom
-        val idx = state.currentIndex
-        val translation = state.translatedLines?.getOrNull(idx)
+        val availH = svLyrics.height - tvLyricText.paddingTop - tvLyricText.paddingBottom
+        val plain = message == null && state.status == LyricsStatus.PLAIN_ONLY
+        // Plain lyrics do not follow the song: the index is not part of their key.
+        val idx = if (plain) -1 else state.currentIndex
 
         val key = listOf(
-            message, state.lines, idx, translation, availW, availH,
+            message, state.lines, idx, plain, availW, availH,
             lyricColor, lyricFontSizeSp, layoutParams.height
         )
         if (key == lastRenderKey) return
         lastRenderKey = key
+
+        plainMode = plain
+        if (plain) {
+            // Plain (unsynced) lyrics: the whole text; the reader scrolls it by hand.
+            val sb = SpannableStringBuilder()
+            state.lines.forEach { line ->
+                if (sb.isNotEmpty()) sb.append("\n")
+                sb.append(line.text.ifBlank { " " })
+            }
+            tvLyricText.text = sb
+            if (state.track != plainTrack) {
+                plainTrack = state.track
+                svLyrics.post { svLyrics.scrollTo(0, 0) }
+            }
+            return
+        }
+        plainTrack = null
+        svLyrics.scrollTo(0, 0)
 
         if (message != null) {
             tvLyricText.text = SpannableStringBuilder(message).apply {
@@ -557,14 +588,14 @@ class FloatingLyricsService : Service() {
 
         // Window with automatic height: keep it compact (previous, current, next).
         if (layoutParams.height <= 0 || availW <= 0 || availH <= 0) {
-            tvLyricText.text = buildLyricsText(lines, anchor, translation, 1, 1)
+            tvLyricText.text = buildLyricsText(lines, anchor, 1, 1)
             return
         }
 
         // Fixed height: add lines around the current one while they still fit.
         var before = 0
         var after = 0
-        var text = buildLyricsText(lines, anchor, translation, 0, 0)
+        var text = buildLyricsText(lines, anchor, 0, 0)
         var preferAfter = true
         var canBefore = true
         var canAfter = true
@@ -576,7 +607,7 @@ class FloatingLyricsService : Service() {
             if (!inRange) {
                 if (tryAfter) canAfter = false else canBefore = false
             } else {
-                val candidate = buildLyricsText(lines, anchor, translation, nb, na)
+                val candidate = buildLyricsText(lines, anchor, nb, na)
                 if (measureHeight(candidate, availW) <= availH) {
                     before = nb
                     after = na
@@ -593,7 +624,6 @@ class FloatingLyricsService : Service() {
     private fun buildLyricsText(
         lines: List<LyricLine>,
         anchor: Int,
-        translation: String?,
         before: Int,
         after: Int
     ): CharSequence {
@@ -622,15 +652,6 @@ class FloatingLyricsService : Service() {
             if (i < 0) continue
             val current = i == anchor
             appendLine(lines[i].text.ifBlank { "♪" }, current)
-            if (current && !translation.isNullOrBlank()) {
-                sb.append("\n")
-                val start = sb.length
-                sb.append(translation)
-                val end = sb.length
-                sb.setSpan(ForegroundColorSpan(Color.parseColor("#BBAAAA88")), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                sb.setSpan(RelativeSizeSpan(0.8f), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                sb.setSpan(StyleSpan(Typeface.ITALIC), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            }
         }
         return sb
     }

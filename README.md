@@ -18,7 +18,7 @@ This is a fork of [efrayim-dev/auto-lyrics](https://github.com/efrayim-dev/auto-
 A window that floats over other apps (needs the *Display over other apps* permission). Turn it on with the button or switch on the main screen.
 
 - **Drag** it anywhere and **resize** it with the ⇲ handle in the bottom-right corner. Position and size are remembered.
-- **Several lyric lines at once.** The bigger the window, the more lines it shows around the current one. The current line is bold and in your chosen color, and the rest are dimmer. If there's a translation, it appears under the current line.
+- **Several lyric lines at once.** The bigger the window, the more lines it shows around the current one. The current line is bold and in your chosen color, and the rest are dimmer. Unsynced lyrics show the whole text, which you scroll by hand.
 - **Media controls** (previous / play-pause / next), which you can show or hide.
 - **🎵 button**: opens Auto Lyrics.
 - **Player button**: next to the 🎵 you see the icon of the app that is playing (Spotify, YouTube Music…). Tap it to open that app.
@@ -33,6 +33,16 @@ Tap ✏ to open a small panel separate from the lyrics window. Changes apply **i
 
 ### Android Auto: buttons from the music app
 Extra buttons from the music app, such as Spotify's "Like", shuffle or repeat, are copied into the Android Auto lyrics screen so you can use them without leaving it.
+
+### Android Auto: Full Lyrics screen
+A second Android Auto app, **Full Lyrics**, draws its own full-screen lyrics view (declared as a navigation app to get a drawing surface: personal / sideloaded use only, needs Android Auto's *Unknown sources*). Big current line with the previous and next ones, album art, progress and small controls. **A− / A+** change the text size (remembered). Unsynced lyrics can be scrolled with a finger or the ▲ ▼ buttons.
+
+### Lyrics sources and sync
+- Synced lyrics from **SyncLRC** or **LRCLIB** are preferred. Without synced lyrics, plain lyrics come from SyncLRC, LRCLIB or, last, **lyrics.ovh**.
+- **Unsynced lyrics are never guessed along the song**: the phone, the floating window and both Android Auto views show the whole text and you scroll it by hand.
+- **One sync offset per song**, saved for that song and shared by the phone and Android Auto.
+- Songs without lyrics are remembered for a day; without connection the app waits and searches again when the network returns.
+- Lyrics are always shown in their original language (no translation).
 
 ## Architecture
 

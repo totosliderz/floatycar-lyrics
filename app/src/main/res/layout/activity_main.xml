@@ -385,104 +385,6 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content" />
         </LinearLayout>
-
-        <!-- Translation toggle -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:layout_marginTop="8dp">
-
-            <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Translate Lyrics"
-                android:textColor="#CCCCDD"
-                android:textSize="13sp" />
-
-            <androidx.appcompat.widget.SwitchCompat
-                android:id="@+id/switch_translation"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content" />
-        </LinearLayout>
-
-        <!-- AA Delay row -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:layout_marginTop="8dp">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="AA Sync"
-                android:textColor="#8888AA"
-                android:textSize="12sp"
-                android:fontFamily="sans-serif-medium"
-                android:layout_marginEnd="12dp" />
-
-            <Button
-                android:id="@+id/btn_aa_delay_minus"
-                android:layout_width="38dp"
-                android:layout_height="34dp"
-                android:text="−"
-                android:textSize="16sp"
-                android:textColor="#CCCCDD"
-                android:backgroundTint="#2A2A3E"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:padding="0dp"
-                android:textAllCaps="false"
-                style="?attr/materialButtonOutlinedStyle" />
-
-            <TextView
-                android:id="@+id/tv_aa_delay"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:layout_marginEnd="8dp"
-                android:text="0ms"
-                android:textColor="#CCCCDD"
-                android:textSize="13sp"
-                android:fontFamily="sans-serif-medium"
-                android:minWidth="56dp"
-                android:gravity="center" />
-
-            <Button
-                android:id="@+id/btn_aa_delay_plus"
-                android:layout_width="38dp"
-                android:layout_height="34dp"
-                android:text="+"
-                android:textSize="16sp"
-                android:textColor="#CCCCDD"
-                android:backgroundTint="#2A2A3E"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:padding="0dp"
-                android:textAllCaps="false"
-                style="?attr/materialButtonOutlinedStyle" />
-
-            <Button
-                android:id="@+id/btn_aa_delay_reset"
-                android:layout_width="wrap_content"
-                android:layout_height="34dp"
-                android:text="Reset"
-                android:textSize="10sp"
-                android:textColor="#8888AA"
-                android:backgroundTint="#222233"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:layout_marginStart="6dp"
-                android:textAllCaps="false"
-                android:minWidth="0dp"
-                android:paddingStart="10dp"
-                android:paddingEnd="10dp"
-                style="?attr/materialButtonOutlinedStyle" />
-        </LinearLayout>
     </LinearLayout>
 
     <View
@@ -499,24 +401,29 @@
         android:layout_height="0dp"
         android:layout_weight="1">
 
-        <ScrollView
-            android:id="@+id/scroll_lyrics"
+        <!-- One row per lyric line (see LyricsAdapter) -->
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/rv_lyrics"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:fillViewport="true">
+            android:clipToPadding="false"
+            android:paddingTop="16dp"
+            android:paddingBottom="120dp"
+            android:scrollbars="vertical"
+            android:visibility="gone" />
 
-            <TextView
-                android:id="@+id/tv_lyrics"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:padding="20dp"
-                android:textColor="#CCCCDD"
-                android:textSize="16sp"
-                android:lineSpacingExtra="6dp"
-                android:fontFamily="sans-serif"
-                android:gravity="center_horizontal"
-                android:text="Play a song to see lyrics here.\n\nLyrics will also appear on Android Auto." />
-        </ScrollView>
+        <!-- Status messages (no song, loading, not found...) -->
+        <TextView
+            android:id="@+id/tv_lyrics"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:padding="20dp"
+            android:textColor="#CCCCDD"
+            android:textSize="16sp"
+            android:lineSpacingExtra="6dp"
+            android:fontFamily="sans-serif"
+            android:gravity="center"
+            android:text="Play a song to see lyrics here.\n\nLyrics will also appear on Android Auto." />
 
         <Button
             android:id="@+id/btn_jump_to_current"

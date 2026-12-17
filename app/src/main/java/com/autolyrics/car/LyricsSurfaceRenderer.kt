@@ -117,6 +117,19 @@ class LyricsSurfaceRenderer(
     private val timePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Typeface.create("sans-serif", Typeface.NORMAL)
     }
+    private val prefs = carContext.getSharedPreferences("auto_lyrics_prefs", android.content.Context.MODE_PRIVATE)
+
+    /** User text size for the lyrics, changed with the A− / A+ buttons. */
+    private var textScale = prefs.getFloat(PREF_TEXT_SCALE, DEFAULT_TEXT_SCALE)
+        .coerceIn(MIN_TEXT_SCALE, MAX_TEXT_SCALE)
+
+    /** Makes the lyrics bigger ([steps] > 0) or smaller, and remembers the size. */
+    fun changeTextSize(steps: Int) {
+        textScale = (textScale + steps * TEXT_SCALE_STEP).coerceIn(MIN_TEXT_SCALE, MAX_TEXT_SCALE)
+        prefs.edit().putFloat(PREF_TEXT_SCALE, textScale).apply()
+        draw()
+    }
+
     private val iconPath = Path()
     private val artClip = Path()
 
@@ -303,12 +316,12 @@ class LyricsSurfaceRenderer(
 
         // Status messages instead of lyrics.
         val message = when (state.status) {
-            LyricsStatus.NO_MEDIA -> "Reproduce música para ver la letra"
-            LyricsStatus.LOADING -> "Buscando letra…"
-            LyricsStatus.NOT_FOUND -> "No se encontró la letra"
-            LyricsStatus.ERROR -> "Error al buscar la letra"
-            LyricsStatus.PLAIN_ONLY -> if (state.lines.isEmpty()) "No se encontró la letra" else null
-            LyricsStatus.FOUND -> if (state.lines.isEmpty()) "Buscando letra…" else null
+            LyricsStatus.NO_MEDIA -> "Play a song to see the lyrics"
+            LyricsStatus.LOADING -> "Loading lyrics…"
+            LyricsStatus.NOT_FOUND -> "No lyrics found"
+            LyricsStatus.ERROR -> "No connection · lyrics will load when back online"
+            LyricsStatus.PLAIN_ONLY -> if (state.lines.isEmpty()) "No lyrics found" else null
+            LyricsStatus.FOUND -> if (state.lines.isEmpty()) "Loading lyrics…" else null
         }
         if (message != null) {
             otherPaint.textSize = 6f * u
@@ -376,16 +389,23 @@ class LyricsSurfaceRenderer(
 
         // Sizes, shrunk on short screens so that a 4-line block (1 previous, current, 2 next) fits.
         lyricPaint.typeface = TYPEFACE_NORMAL
-        lyricPaint.textSize = 6.5f * u
+        val baseSmall = 6.5f * u * textScale
+        val baseBig = 10.5f * u * textScale
+        lyricPaint.textSize = baseSmall
         val smallRow = lyricPaint.fontSpacing
         lyricPaint.typeface = TYPEFACE_BOLD
-        lyricPaint.textSize = 10.5f * u
+        lyricPaint.textSize = baseBig
         val bigRow = lyricPaint.fontSpacing
-        val baseGap = 1.6f * u
-        val typicalBlock = 3 * smallRow + bigRow + 3 * baseGap
+        val baseGap = 1.6f * u * textScale
+        // The block that must fit: previous line, current line and the next two. When that does
+        // not fit, keep the chosen size and fit previous + current + next only (lines further
+        // down fade out at the edge); shrink only if even that does not fit.
+        val fourLines = 3 * smallRow + bigRow + 3 * baseGap
+        val threeLines = 2 * smallRow + bigRow + 2 * baseGap
+        val typicalBlock = if (fourLines <= rect.height()) fourLines else threeLines
         val scale = (rect.height() / typicalBlock).coerceAtMost(1f)
-        val small = 6.5f * u * scale
-        val big = 10.5f * u * scale
+        val small = baseSmall * scale
+        val big = baseBig * scale
         val gap = baseGap * scale
 
         val dim = withAlpha(textColor, 0.55f)
@@ -448,7 +468,7 @@ class LyricsSurfaceRenderer(
             scrollAnimStart = 0L
         }
 
-        val size = 6.8f * u
+        val size = 6.8f * u * textScale
         val key = listOf(System.identityHashCode(state.lines), width, size, textColor)
         if (key != plainLayoutKey) {
             plainLayoutKey = key
@@ -462,7 +482,7 @@ class LyricsSurfaceRenderer(
                 textSize = size
                 color = withAlpha(textColor, 0.92f)
             }
-            plainLayouts = listOf(layout("LETRA SIN SINCRONIZAR · DESLIZA PARA LEER", header, width, 2)) +
+            plainLayouts = listOf(layout("LYRICS NOT SYNCED · SWIPE TO READ", header, width, 2)) +
                 state.lines.map { layout(it.text.trim().ifEmpty { " " }, body, width, Int.MAX_VALUE) }
         }
         val gap = 1.4f * u
@@ -644,6 +664,11 @@ class LyricsSurfaceRenderer(
     }
 
     companion object {
+        private const val PREF_TEXT_SCALE = "car_text_scale"
+        private const val DEFAULT_TEXT_SCALE = 1.25f
+        private const val MIN_TEXT_SCALE = 0.8f
+        private const val MAX_TEXT_SCALE = 2.0f
+        private const val TEXT_SCALE_STEP = 0.15f
         private const val FRAME_INTERVAL_MS = 250L
         private const val ANIM_FRAME_MS = 16L
         private const val LINE_ANIM_MS = 450f

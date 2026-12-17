@@ -10,12 +10,15 @@ import androidx.car.app.model.Template
 import androidx.car.app.navigation.model.NavigationTemplate
 import androidx.core.graphics.drawable.IconCompat
 import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.autolyrics.R
 import com.autolyrics.media.MediaListenerService
 import com.autolyrics.media.MediaTracker
 import com.autolyrics.model.LyricsStatus
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -48,10 +51,22 @@ class LyricsCarScreen(carContext: CarContext) : Screen(carContext) {
                             }
                         }
                 }
+                // While no song is detected, keep looking for the music app's session instead of
+                // waiting for the notification listener (which may be unbound or have picked a
+                // session without a song when Android Auto connected).
+                lifecycleScope.launch {
+                    repeatOnLifecycle(Lifecycle.State.STARTED) {
+                        while (true) {
+                            if (tracker.state.value.track == null) {
+                                MediaListenerService.refresh(carContext)
+                            }
+                            delay(NO_MEDIA_RETRY_MS)
+                        }
+                    }
+                }
             }
 
             override fun onStart(owner: LifecycleOwner) {
-                if (tracker.state.value.track == null) MediaListenerService.refresh(carContext)
                 renderer.start()
             }
 
@@ -78,6 +93,19 @@ class LyricsCarScreen(carContext: CarContext) : Screen(carContext) {
                     .setOnClickListener { tracker.adjustOffset(500) }
                     .build()
             )
+            // Text size (NavigationTemplate's action strip holds up to 4 actions).
+            .addAction(
+                Action.Builder()
+                    .setTitle("A−")
+                    .setOnClickListener { renderer.changeTextSize(-1) }
+                    .build()
+            )
+            .addAction(
+                Action.Builder()
+                    .setTitle("A+")
+                    .setOnClickListener { renderer.changeTextSize(1) }
+                    .build()
+            )
             .build()
         val builder = NavigationTemplate.Builder().setActionStrip(strip)
         if (plainMode) {
@@ -97,4 +125,8 @@ class LyricsCarScreen(carContext: CarContext) : Screen(carContext) {
             .setIcon(CarIcon.Builder(IconCompat.createWithResource(carContext, icon)).build())
             .setOnClickListener(onClick)
             .build()
+
+    private companion object {
+        const val NO_MEDIA_RETRY_MS = 3000L
+    }
 }

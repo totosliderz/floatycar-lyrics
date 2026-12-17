@@ -1,6 +1,5 @@
 package com.autolyrics
 
-import android.animation.ValueAnimator
 import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Color
@@ -8,22 +7,12 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.provider.Settings
-import android.text.SpannableStringBuilder
-import android.text.Spanned
-import android.text.style.BackgroundColorSpan
-import android.text.style.ForegroundColorSpan
-import android.text.style.RelativeSizeSpan
-import android.text.style.StyleSpan
-import android.annotation.SuppressLint
 import android.content.SharedPreferences
-import android.view.MotionEvent
 import android.view.View
-import android.view.animation.LinearInterpolator
 import android.widget.Button
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.widget.SwitchCompat
 import androidx.appcompat.app.AppCompatActivity
@@ -31,6 +20,10 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.LinearSmoothScroller
+import androidx.recyclerview.widget.RecyclerView
+import com.autolyrics.ui.LyricsAdapter
 import android.net.Uri
 import android.widget.Toast
 import com.autolyrics.media.MediaListenerService
@@ -54,30 +47,29 @@ class MainActivity : AppCompatActivity() {
     private lateinit var ivAlbumArt: ImageView
     private lateinit var tvTrack: TextView
     private lateinit var tvSource: TextView
+    /** Status messages (no song, loading...); the lyrics themselves are in [rvLyrics]. */
     private lateinit var tvLyrics: TextView
-    private lateinit var scrollView: ScrollView
+    private lateinit var rvLyrics: RecyclerView
+    private lateinit var lyricsLayout: LinearLayoutManager
+    private val lyricsAdapter = LyricsAdapter()
     private lateinit var delayBar: LinearLayout
     private lateinit var tvDelay: TextView
     private lateinit var divider: View
     private lateinit var fontSettingsPanel: LinearLayout
     private lateinit var tvFontSize: TextView
     private lateinit var switchAaKaraoke: SwitchCompat
-    private lateinit var switchTranslation: SwitchCompat
     private lateinit var switchFloatingWidget: SwitchCompat
     private lateinit var btnFloatingWidget: Button
-    private lateinit var tvAaDelay: TextView
     private lateinit var btnJumpToCurrent: Button
     private lateinit var prefs: SharedPreferences
     private var lastScrolledIndex = -1
     private var currentColors: AlbumColors? = null
     private var lyricsFontSizeSp = 16
     private var lyricsFontFamily = "sans-serif"
-    private var aaOffsetMs = 0L
     private var userScrolling = false
-    private var userTouching = false
 
-    private var plainScrollAnimator: ValueAnimator? = null
-    private var lastPlainTrackTitle: String? = null
+    /** Track whose lyrics the list shows, to start each new song at the top. */
+    private var shownTrack: Any? = null
 
     private lateinit var btnTapSync: Button
     private lateinit var tvSyncStatus: TextView
@@ -89,6 +81,11 @@ class MainActivity : AppCompatActivity() {
     private val scrollResetRunnable = Runnable {
         userScrolling = false
         btnJumpToCurrent.visibility = View.GONE
+        val state = mediaTracker.state.value
+        if (state.status == LyricsStatus.FOUND && state.currentIndex >= 0) {
+            lastScrolledIndex = state.currentIndex
+            scrollToLine(state.currentIndex, smooth = true)
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -108,7 +105,11 @@ class MainActivity : AppCompatActivity() {
         tvTrack = findViewById(R.id.tv_track)
         tvSource = findViewById(R.id.tv_source)
         tvLyrics = findViewById(R.id.tv_lyrics)
-        scrollView = findViewById(R.id.scroll_lyrics)
+        rvLyrics = findViewById(R.id.rv_lyrics)
+        lyricsLayout = LinearLayoutManager(this)
+        rvLyrics.layoutManager = lyricsLayout
+        rvLyrics.adapter = lyricsAdapter
+        rvLyrics.itemAnimator = null // rows change several times per second: no fade
         delayBar = findViewById(R.id.layout_delay)
         tvDelay = findViewById(R.id.tv_delay)
         divider = findViewById(R.id.divider)
@@ -182,20 +183,10 @@ class MainActivity : AppCompatActivity() {
         updateFontButtonHighlights()
 
         switchAaKaraoke = findViewById(R.id.switch_aa_karaoke)
-        tvAaDelay = findViewById(R.id.tv_aa_delay)
-
         switchAaKaraoke.isChecked = prefs.getBoolean("aa_karaoke_enabled", true)
-        aaOffsetMs = prefs.getLong("aa_offset_ms", 0L)
-        updateAaDelayDisplay()
 
         switchAaKaraoke.setOnCheckedChangeListener { _, isChecked ->
             prefs.edit().putBoolean("aa_karaoke_enabled", isChecked).apply()
-        }
-
-        switchTranslation = findViewById(R.id.switch_translation)
-        switchTranslation.isChecked = prefs.getBoolean("translation_enabled", true)
-        switchTranslation.setOnCheckedChangeListener { _, isChecked ->
-            prefs.edit().putBoolean("translation_enabled", isChecked).apply()
         }
 
         btnFloatingWidget = findViewById(R.id.btn_floating_widget)
@@ -207,22 +198,6 @@ class MainActivity : AppCompatActivity() {
 
         switchFloatingWidget.setOnClickListener {
             toggleFloatingWidget(switchFloatingWidget.isChecked)
-        }
-
-        findViewById<Button>(R.id.btn_aa_delay_minus).setOnClickListener {
-            aaOffsetMs -= 100
-            prefs.edit().putLong("aa_offset_ms", aaOffsetMs).apply()
-            updateAaDelayDisplay()
-        }
-        findViewById<Button>(R.id.btn_aa_delay_plus).setOnClickListener {
-            aaOffsetMs += 100
-            prefs.edit().putLong("aa_offset_ms", aaOffsetMs).apply()
-            updateAaDelayDisplay()
-        }
-        findViewById<Button>(R.id.btn_aa_delay_reset).setOnClickListener {
-            aaOffsetMs = 0L
-            prefs.edit().putLong("aa_offset_ms", 0L).apply()
-            updateAaDelayDisplay()
         }
 
         btnTapSync = findViewById(R.id.btn_tap_sync)
@@ -266,74 +241,58 @@ class MainActivity : AppCompatActivity() {
                     }
 
                     if (state.source.isNotBlank()) {
-                        val srcText = if (state.detectedLanguage != null) {
-                            "${state.source} · ${state.detectedLanguage}→en"
-                        } else state.source
-                        tvSource.text = srcText
+                        tvSource.text = state.source
                         tvSource.visibility = View.VISIBLE
                     } else {
                         tvSource.visibility = View.GONE
                     }
 
-                    if (state.status != LyricsStatus.PLAIN_ONLY) {
-                        stopPlainScroll()
-                    } else {
-                        plainScrollAnimator?.let { anim ->
-                            if (state.isPlaying && anim.isPaused) anim.resume()
-                            else if (!state.isPlaying && anim.isRunning) anim.pause()
-                        }
-                    }
-
-                    when (state.status) {
-                        LyricsStatus.NO_MEDIA -> {
-                            tvLyrics.text = "Play a song to see lyrics here.\n\nLyrics will also appear on Android Auto."
-                        }
-                        LyricsStatus.LOADING -> {
-                            tvLyrics.text = "Loading lyrics…"
-                        }
-                        LyricsStatus.NOT_FOUND -> {
-                            tvLyrics.text = "No lyrics found for this track."
-                        }
-                        LyricsStatus.ERROR -> {
-                            tvLyrics.text = "Error loading lyrics.\nCheck your internet connection."
-                        }
-                        LyricsStatus.FOUND -> {
-                            renderSyncedLyrics(state)
-                        }
-                        LyricsStatus.PLAIN_ONLY -> {
-                            stopPlainScroll()
-                            val hasTrans = state.translatedLines != null
-                            val sb = SpannableStringBuilder()
-                            sb.append("ℹ  Lyrics are not synced to playback\n\n")
-                            sb.append("─────────────────────\n\n")
-                            val dimColor = state.albumColors?.textDim ?: DEFAULT_DIM
-                            state.lines.forEachIndexed { i, line ->
-                                sb.append("${line.text}\n")
-                                if (hasTrans) {
-                                    val tl = state.translatedLines?.getOrNull(i)
-                                    if (!tl.isNullOrBlank()) {
-                                        val tlStart = sb.length
-                                        sb.append("$tl\n")
-                                        sb.setSpan(
-                                            RelativeSizeSpan(0.8f),
-                                            tlStart, sb.length,
-                                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                                        )
-                                        sb.setSpan(
-                                            ForegroundColorSpan(dimColor),
-                                            tlStart, sb.length,
-                                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                                        )
-                                    }
-                                }
-                                sb.append("\n")
-                            }
-                            tvLyrics.text = sb
-                            startPlainScroll(state)
-                        }
-                    }
+                    renderLyrics(state)
                 }
             }
+        }
+    }
+
+    /** Status message, or the lyrics list (synced: follows the song; plain: scrolled by hand). */
+    private fun renderLyrics(state: LyricsState) {
+        val message = when (state.status) {
+            LyricsStatus.NO_MEDIA -> "Play a song to see lyrics here.\n\nLyrics will also appear on Android Auto."
+            LyricsStatus.LOADING -> "Loading lyrics…"
+            LyricsStatus.NOT_FOUND -> "No lyrics found for this track."
+            LyricsStatus.ERROR -> "No connection.\nLyrics will load when you're back online."
+            LyricsStatus.PLAIN_ONLY, LyricsStatus.FOUND ->
+                if (state.lines.isEmpty()) "No lyrics found for this track." else null
+        }
+        if (message != null) {
+            tvLyrics.text = message
+            tvLyrics.visibility = View.VISIBLE
+            rvLyrics.visibility = View.GONE
+            btnJumpToCurrent.visibility = View.GONE
+            shownTrack = null
+            return
+        }
+        tvLyrics.visibility = View.GONE
+        rvLyrics.visibility = View.VISIBLE
+
+        val plain = state.status == LyricsStatus.PLAIN_ONLY
+        lyricsAdapter.setLines(state.lines, plain, if (plain) "Lyrics are not synced · scroll to read" else null)
+        if (state.track != shownTrack) {
+            shownTrack = state.track
+            lastScrolledIndex = -1
+            userScrolling = false
+            handler.removeCallbacks(scrollResetRunnable)
+            btnJumpToCurrent.visibility = View.GONE
+            lyricsLayout.scrollToPositionWithOffset(0, 0)
+        }
+        if (plain) {
+            lyricsAdapter.setCurrent(-1, -1)
+            return
+        }
+
+        lyricsAdapter.setCurrent(state.currentIndex, state.currentWordIndex)
+        if (state.currentIndex != lastScrolledIndex && state.currentIndex >= 0) {
+            lastScrolledIndex = state.currentIndex
+            if (!userScrolling) scrollToLine(state.currentIndex, smooth = true)
         }
     }
 
@@ -378,6 +337,18 @@ class MainActivity : AppCompatActivity() {
             tvTrack.setTextColor(Color.parseColor("#BB86FC"))
             tvLyrics.setTextColor(Color.parseColor("#CCCCDD"))
         }
+        updateLyricsStyle()
+    }
+
+    private fun updateLyricsStyle() {
+        val colors = currentColors
+        lyricsAdapter.setStyle(
+            sizeSp = lyricsFontSizeSp.toFloat(),
+            typeface = Typeface.create(lyricsFontFamily, Typeface.NORMAL),
+            text = colors?.textPrimary ?: Color.parseColor("#CCCCDD"),
+            dim = colors?.textDim ?: DEFAULT_DIM,
+            highlight = colors?.vibrant ?: DEFAULT_HIGHLIGHT
+        )
     }
 
     private fun lighten(color: Int, factor: Float): Int {
@@ -392,105 +363,7 @@ class MainActivity : AppCompatActivity() {
             offsetMs > 0 -> "+"
             else -> ""
         }
-        tvDelay.text = "Phone Sync: ${sign}${offsetMs}ms"
-    }
-
-    private fun renderSyncedLyrics(state: LyricsState) {
-        val ssb = SpannableStringBuilder()
-        val hasKaraoke = state.lines.any { it.words.isNotEmpty() }
-        val colors = state.albumColors
-        val highlightColor = colors?.vibrant ?: DEFAULT_HIGHLIGHT
-        val highlightBg = setAlpha(highlightColor, 0.2f)
-        val dimColor = colors?.textDim ?: DEFAULT_DIM
-
-        state.lines.forEachIndexed { i, line ->
-            val isCurrentLine = i == state.currentIndex
-            val lineStart = ssb.length
-
-            if (isCurrentLine) {
-                ssb.append("▶  ")
-            } else {
-                ssb.append("    ")
-            }
-
-            if (isCurrentLine && hasKaraoke && line.words.isNotEmpty()) {
-                line.words.forEachIndexed { wi, word ->
-                    val wordStart = ssb.length
-                    ssb.append(word.text)
-                    val wordEnd = ssb.length
-
-                    if (wi == state.currentWordIndex) {
-                        ssb.setSpan(
-                            StyleSpan(Typeface.BOLD),
-                            wordStart, wordEnd,
-                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                        )
-                        ssb.setSpan(
-                            ForegroundColorSpan(highlightColor),
-                            wordStart, wordEnd,
-                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                        )
-                        ssb.setSpan(
-                            BackgroundColorSpan(highlightBg),
-                            wordStart, wordEnd,
-                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                        )
-                    }
-
-                    if (wi < line.words.size - 1) ssb.append(" ")
-                }
-                ssb.setSpan(
-                    StyleSpan(Typeface.BOLD),
-                    lineStart, ssb.length,
-                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                )
-            } else {
-                ssb.append(line.text)
-                if (isCurrentLine) {
-                    ssb.setSpan(
-                        StyleSpan(Typeface.BOLD),
-                        lineStart, ssb.length,
-                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                    )
-                }
-            }
-
-            if (!isCurrentLine) {
-                ssb.setSpan(
-                    ForegroundColorSpan(dimColor),
-                    lineStart, ssb.length,
-                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                )
-            }
-
-            val translatedLine = state.translatedLines?.getOrNull(i)
-            if (!translatedLine.isNullOrBlank()) {
-                ssb.append("\n")
-                val tlStart = ssb.length
-                ssb.append("    $translatedLine")
-                ssb.setSpan(
-                    RelativeSizeSpan(0.8f),
-                    tlStart, ssb.length,
-                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                )
-                ssb.setSpan(
-                    ForegroundColorSpan(dimColor),
-                    tlStart, ssb.length,
-                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                )
-            }
-
-            ssb.append("\n\n")
-        }
-
-        tvLyrics.text = ssb
-
-        if (state.currentIndex != lastScrolledIndex && state.currentIndex >= 0) {
-            lastScrolledIndex = state.currentIndex
-            if (!userScrolling) {
-                autoScrollToCurrentLine(state.currentIndex, state.lines.size)
-            }
-        }
+        tvDelay.text = "Song sync: ${sign}${offsetMs}ms"
     }
 
     override fun onResume() {
@@ -561,7 +434,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        stopPlainScroll()
         super.onDestroy()
     }
 
@@ -587,56 +459,48 @@ class MainActivity : AppCompatActivity() {
         return flat?.contains(component.flattenToString()) == true
     }
 
-    @SuppressLint("ClickableViewAccessibility")
     private fun setupScrollDetection() {
-        scrollView.setOnTouchListener { _, event ->
-            when (event.action) {
-                MotionEvent.ACTION_DOWN -> {
-                    userTouching = true
+        rvLyrics.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                // Only the user's finger starts DRAGGING (our own scrolls are SETTLING).
+                if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
                     handler.removeCallbacks(scrollResetRunnable)
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    userTouching = false
-                    if (userScrolling) {
-                        handler.removeCallbacks(scrollResetRunnable)
-                        handler.postDelayed(scrollResetRunnable, 8000)
+                    if (mediaTracker.state.value.status == LyricsStatus.FOUND) {
+                        userScrolling = true
+                        btnJumpToCurrent.visibility = View.VISIBLE
                     }
+                } else if (newState == RecyclerView.SCROLL_STATE_IDLE && userScrolling) {
+                    // Follow the song again after a while without touching.
+                    handler.removeCallbacks(scrollResetRunnable)
+                    handler.postDelayed(scrollResetRunnable, 8000)
                 }
             }
-            false
-        }
-
-        scrollView.setOnScrollChangeListener { _, _, _, _, _ ->
-            if (userTouching && !userScrolling) {
-                userScrolling = true
-                btnJumpToCurrent.visibility = View.VISIBLE
-            }
-        }
+        })
 
         btnJumpToCurrent.setOnClickListener {
-            userScrolling = false
-            btnJumpToCurrent.visibility = View.GONE
             handler.removeCallbacks(scrollResetRunnable)
-            val state = mediaTracker.state.value
-            if (state.currentIndex >= 0) {
-                lastScrolledIndex = state.currentIndex
-                autoScrollToCurrentLine(state.currentIndex, state.lines.size)
-            }
+            scrollResetRunnable.run()
         }
     }
 
-    private fun autoScrollToCurrentLine(currentIndex: Int, totalLines: Int) {
-        if (totalLines == 0) return
-        scrollView.post {
-            val targetY = (currentIndex.toFloat() / totalLines * tvLyrics.height).toInt()
-            val offset = scrollView.height / 3
-            scrollView.smoothScrollTo(0, maxOf(0, targetY - offset))
+    /** Scrolls so that lyric line [index] sits about a third of the way down the list. */
+    private fun scrollToLine(index: Int, smooth: Boolean) {
+        val position = lyricsAdapter.positionOf(index)
+        val offset = rvLyrics.height / 3
+        if (!smooth || rvLyrics.height == 0) {
+            lyricsLayout.scrollToPositionWithOffset(position, offset)
+            return
         }
-    }
+        val scroller = object : LinearSmoothScroller(this) {
+            override fun calculateDtToFit(
+                viewStart: Int, viewEnd: Int, boxStart: Int, boxEnd: Int, snapPreference: Int
+            ): Int = (boxStart + offset) - viewStart
 
-    private fun updateAaDelayDisplay() {
-        val sign = if (aaOffsetMs > 0) "+" else ""
-        tvAaDelay.text = "${sign}${aaOffsetMs}ms"
+            override fun calculateSpeedPerPixel(displayMetrics: android.util.DisplayMetrics): Float =
+                60f / displayMetrics.densityDpi
+        }
+        scroller.targetPosition = position
+        lyricsLayout.startSmoothScroll(scroller)
     }
 
     private fun selectFont(family: String) {
@@ -657,6 +521,7 @@ class MainActivity : AppCompatActivity() {
         tvLyrics.textSize = lyricsFontSizeSp.toFloat()
         tvLyrics.typeface = Typeface.create(lyricsFontFamily, Typeface.NORMAL)
         tvFontSize.text = "${lyricsFontSizeSp}sp"
+        updateLyricsStyle()
     }
 
     private fun updateFontButtonHighlights() {
@@ -688,9 +553,10 @@ class MainActivity : AppCompatActivity() {
         } else {
             val targetLine = state.lines.getOrNull(tapSyncTargetLineIndex)
             if (targetLine != null && targetLine.timeMs > 0) {
+                // Lyrics time = player position + offset, so the line heard now at rawPos
+                // needs offset = line time - rawPos (the sign used to be reversed).
                 val rawPos = getCurrentRawPositionMs()
-                val offset = rawPos - targetLine.timeMs
-                tapSyncOffsets.add(offset)
+                tapSyncOffsets.add(targetLine.timeMs - rawPos)
             }
 
             if (tapSyncOffsets.size >= 3) {
@@ -747,53 +613,6 @@ class MainActivity : AppCompatActivity() {
         return "${sign}${ms}ms"
     }
 
-    private fun startPlainScroll(state: LyricsState) {
-        val durationMs = state.track?.durationMs ?: 0
-        if (durationMs <= 0 || state.lines.isEmpty()) {
-            scrollView.scrollTo(0, 0)
-            return
-        }
-
-        val trackTitle = state.track?.title
-        val isNewTrack = trackTitle != lastPlainTrackTitle
-        lastPlainTrackTitle = trackTitle
-
-        tvLyrics.post {
-            val maxScroll = tvLyrics.height - scrollView.height
-            if (maxScroll <= 0) return@post
-
-            val posMs = try {
-                mediaTracker.getCurrentPositionMs().coerceAtLeast(0)
-            } catch (_: Exception) { 0L }
-            val remainingMs = (durationMs - posMs).coerceAtLeast(0)
-            val startFraction = posMs.toFloat() / durationMs
-            val startScrollY = (startFraction * maxScroll).toInt().coerceIn(0, maxScroll)
-
-            if (isNewTrack || !userScrolling) {
-                scrollView.scrollTo(0, startScrollY)
-            }
-
-            plainScrollAnimator?.cancel()
-            plainScrollAnimator = ValueAnimator.ofInt(startScrollY, maxScroll).apply {
-                duration = remainingMs
-                interpolator = LinearInterpolator()
-                addUpdateListener { anim ->
-                    if (!userScrolling) {
-                        scrollView.scrollTo(0, anim.animatedValue as Int)
-                    }
-                }
-                start()
-                if (!state.isPlaying) pause()
-            }
-        }
-    }
-
-    private fun stopPlainScroll() {
-        plainScrollAnimator?.cancel()
-        plainScrollAnimator = null
-        lastPlainTrackTitle = null
-    }
-
     companion object {
         private val DEFAULT_BG = Color.parseColor("#121212")
         private val DEFAULT_APP_BAR = Color.parseColor("#1E1E2E")
@@ -801,10 +620,5 @@ class MainActivity : AppCompatActivity() {
         private val DEFAULT_DIVIDER = Color.parseColor("#2A2A3A")
         private val DEFAULT_HIGHLIGHT = Color.parseColor("#FFD54F")
         private val DEFAULT_DIM = Color.parseColor("#99FFFFFF")
-
-        private fun setAlpha(color: Int, alpha: Float): Int {
-            val a = (alpha * 255).toInt().coerceIn(0, 255)
-            return Color.argb(a, Color.red(color), Color.green(color), Color.blue(color))
-        }
     }
 }

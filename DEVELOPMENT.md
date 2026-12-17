@@ -11,11 +11,10 @@
 | **Performance Mode** (Phone) | A separate full-screen immersive activity with large karaoke text and word pop-out. |
 | **Karaoke** | Word-level timestamps (ELRC format). On the phone, the current word is highlighted; on AA, shown via bracket notation `【word】`. |
 | **Synced lyrics** | Line-level timestamps (standard LRC). `LyricsStatus.FOUND`. |
-| **Plain lyrics** / **Unsynced** | No timestamps. `LyricsStatus.PLAIN_ONLY`. Scrolled proportionally based on song duration. |
+| **Plain lyrics** / **Unsynced** | No timestamps. `LyricsStatus.PLAIN_ONLY`. Shown whole everywhere and scrolled by hand (never advanced by song position). |
 | **SyncLRC** | Primary lyrics API: `synclrc.tharuk.pro`. Provides karaoke, synced, and plain lyrics. |
 | **LRCLIB** | Fallback lyrics API: `lrclib.net`. Provides synced and plain lyrics. |
-| **AA offset** | A separate lyrics delay setting specific to Android Auto, stored as `aa_offset_ms` in SharedPreferences. |
-| **Phone sync** | The global lyrics offset applied on the phone, managed by `MediaTracker.offsetMs`. |
+| **Song sync** | The lyrics offset of the current song (`MediaTracker.offsetMs`), saved per song and used by the phone and Android Auto. |
 
 ## Architecture
 
@@ -39,7 +38,6 @@ AutoLyricsApp (Application)
   │   ├─ MediaSession — metadata (title, art, subtitle), playback state
   │   ├─ Karaoke bracket builder — buildKaraokeText()
   │   └─ Transport controls proxy — forwards play/pause/seek to source player
-  └─ BootReceiver — starts service on boot/package replace
 ```
 
 ## File Map
@@ -62,7 +60,6 @@ AutoLyricsApp (Application)
 | `util/AlbumColorExtractor.kt` | Extracts `AlbumColors` from album art bitmaps using AndroidX Palette. |
 | `util/AudioSyncHelper.kt` | Audio-based auto-sync using `SpeechRecognizer`. Calculates offset from recognized speech. |
 | `auto/LyricsBrowserService.kt` | Android Auto integration. Browse tree, MediaSession metadata/playback, karaoke brackets, transport proxy. |
-| `auto/BootReceiver.kt` | Starts `LyricsBrowserService` on `BOOT_COMPLETED` and `MY_PACKAGE_REPLACED`. |
 
 ### Resources (`app/src/main/res/`)
 
@@ -96,7 +93,6 @@ AutoLyricsApp (Application)
 | `BROWSE_KARAOKE_WINDOW_MS` | 600ms | Karaoke bracket time window for browse tree items. |
 | `SUBTITLE_KARAOKE_WINDOW_MS` | 300ms | Karaoke bracket time window for now-playing subtitle. |
 | `SESSION_REFRESH_MS` | 1500ms | Periodic MediaSession playback state refresh interval. |
-| `PLAIN_LOOP_DELAY_MS` | 2000ms | Plain lyrics browse tree periodic advance interval. |
 
 ## SharedPreferences Keys (`auto_lyrics_prefs`)
 
@@ -105,7 +101,9 @@ AutoLyricsApp (Application)
 | `lyrics_font_size` | Int | 16 | Phone lyrics text size (sp). |
 | `lyrics_font_family` | String | `sans-serif` | Phone lyrics font family. |
 | `aa_karaoke_enabled` | Boolean | true | Toggle karaoke bracket display on AA. |
-| `aa_offset_ms` | Long | 0 | Android Auto-specific lyrics delay (ms). |
+| `car_text_scale` | Float | 1.25 | Text size of the Full Lyrics car screen. |
+
+Per-song sync offsets live in `lyrics_offsets` (`"title|artist"` → ms, lowercase), shared by the phone and Android Auto.
 
 ## Karaoke Bracket Logic (AA)
 
@@ -118,5 +116,6 @@ The bracket display uses **monotonic advancement** to avoid visual jitter:
 ## Lyrics Fetch Priority
 
 1. **SyncLRC** (`synclrc.tharuk.pro`) — returns karaoke (ELRC), synced (LRC), or plain text.
-2. **LRCLIB** (`lrclib.net`) — fallback, returns synced (LRC) or plain text.
-3. Within a response, preference: karaoke > synced > plain.
+2. **LRCLIB** (`lrclib.net`) — fallback, returns synced (LRC) or plain text. `duration` comes as a decimal: keep it a `Double`, or Gson fails on the whole response.
+3. **lyrics.ovh** (`api.lyrics.ovh`) — plain text only, used when no other source has lyrics.
+4. Synced lyrics from any source win over plain ones. "Not found" results are cached for a day, lyrics for a week.
