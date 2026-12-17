@@ -15,3 +15,5 @@ local.properties
 app/debug.keystore
 app/key.pem
 app/cert.pem
+# Notas de cambios para el próximo commit (las lee .githooks)
+.cambios

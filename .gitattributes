@@ -1,0 +1,2 @@
+# Los scripts de commit deben quedar con saltos de línea de Linux para funcionar en Windows
+.githooks/* text eol=lf

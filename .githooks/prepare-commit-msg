@@ -1,0 +1,45 @@
+#!/bin/sh
+# FloatyCar Lyrics · arma el mensaje del commit solo.
+#   En GitHub Desktop escribe en "Summary" solo un punto (.) y deja la descripción vacía.
+#   El resumen sale de .cambios: Claude anota ahí, en palabras simples, qué funcionalidad cambió
+#   (una línea por cambio). Si .cambios está vacío, dice qué partes se tocaron.
+#   Si escribes tu propio resumen, se respeta y solo se le agrega la versión adelante.
+msg="$1"; origen="$2"
+case "$origen" in merge|squash|commit) exit 0;; esac
+cd "$(git rev-parse --show-toplevel)" || exit 0
+v=$(sed -n 's/^[[:space:]]*versionName *= *"\([0-9.]*\)".*/\1/p' app/build.gradle.kts 2>/dev/null | head -n 1)
+[ -n "$v" ] || exit 0
+resumen=$(grep -v '^#' "$msg" | sed 's/\r$//' | sed -n '1p' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+desc=$(grep -v '^#' "$msg" | sed 's/\r$//' | sed '1d' | sed '/./,$!d')
+archivos=$(git diff --cached --name-only)
+items=""
+[ -f .cambios ] && items=$(sed 's/\r$//; s/^[[:space:]]*[-•*][[:space:]]*//; /^[[:space:]]*$/d' .cambios)
+if [ -z "$resumen" ] || [ "$resumen" = "." ]; then
+  if [ -n "$items" ]; then
+    primero=$(printf '%s\n' "$items" | sed -n '1p'); n=$(printf '%s\n' "$items" | wc -l | tr -d ' ')
+    resumen="Cambios: $primero"; [ "$n" -gt 1 ] && resumen="$resumen (+$((n-1)) más)"
+  else
+    partes=$(echo "$archivos" | sed -n \
+      -e '/^app\/build\.gradle\.kts$/d' \
+      -e 's#^app/src/main/java/.*#Código#p' \
+      -e 's#^app/src/main/res/.*#Pantallas e íconos#p' \
+      -e 's#^app/src/test.*#Pruebas#p' \
+      -e 's#^.*\.gradle\.kts$#Configuración#p' \
+      -e 's#^gradle.*#Configuración#p' \
+      -e 's#^\.github/.*#Automatizaciones#p' \
+      -e 's#^\.githooks/.*#Automatizaciones#p' \
+      -e 's#^README\.md$#Instrucciones#p' \
+      -e 's#^DEVELOPMENT\.md$#Instrucciones#p' \
+      -e 's#^CLAUDE\.md$#Instrucciones#p' \
+      | sort -u | paste -sd, - | sed 's/,/, /g')
+    resumen="Cambios en ${partes:-varios archivos}"
+  fi
+fi
+case "$resumen" in v[0-9]*) ;; *) resumen="v$v · $resumen";; esac
+{
+  printf '%s\n' "$resumen"
+  if [ -n "$desc" ]; then printf '\n%s\n' "$desc"; fi
+  if [ -n "$items" ]; then printf '\nCambios:\n'; printf '%s\n' "$items" | sed 's/^/- /'; fi
+} > "$msg.tmp"
+mv "$msg.tmp" "$msg"
+exit 0
