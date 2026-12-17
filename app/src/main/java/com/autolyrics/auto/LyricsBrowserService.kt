@@ -2,8 +2,6 @@ package com.autolyrics.auto
 
 import android.content.SharedPreferences
 import android.graphics.Bitmap
-import android.media.session.MediaController
-import android.media.session.PlaybackState
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -39,7 +37,6 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
     private var lastAlbumArt: Bitmap? = null
 
     private var aaKaraokeEnabled = true
-    private var aaOffsetMs = 0L
 
     private var lastKaraokeLineIdx = -1
     private var lastKaraokeWordIdx = -1
@@ -52,10 +49,6 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
                     aaKaraokeEnabled = sp.getBoolean(key, true)
                     forceRefresh()
                 }
-                "aa_offset_ms" -> {
-                    aaOffsetMs = sp.getLong(key, 0L)
-                    forceRefresh()
-                }
             }
         }
 
@@ -64,15 +57,13 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
         private const val SYNC_MENU_ID = "sync_menu"
         private const val SYNC_MINUS_ID = "sync_minus"
         private const val SYNC_PLUS_ID = "sync_plus"
-        private const val SYNC_STEP_MS = 50L
+        private const val SYNC_STEP_MS = 100L
         private const val WINDOW_SIZE = 3
-        private const val PLAIN_WINDOW_SIZE = 4
         private const val PAD_WIDTH = 60
         private const val NOTIFY_THROTTLE_MS = 500L
         private const val BROWSE_KARAOKE_WINDOW_MS = 600L
         private const val SUBTITLE_KARAOKE_WINDOW_MS = 300L
         private const val SESSION_REFRESH_MS = 1500L
-        private const val PLAIN_LOOP_DELAY_MS = 2000L
     }
 
     override fun onCreate() {
@@ -81,7 +72,6 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
 
         val prefs = getSharedPreferences("auto_lyrics_prefs", MODE_PRIVATE)
         aaKaraokeEnabled = prefs.getBoolean("aa_karaoke_enabled", true)
-        aaOffsetMs = prefs.getLong("aa_offset_ms", 0L)
         prefs.registerOnSharedPreferenceChangeListener(prefsListener)
 
         mediaSession = MediaSessionCompat(this, "AutoLyrics").apply {
@@ -101,16 +91,6 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
             while (isActive) {
                 delay(200)
                 updateSubtitleKaraoke()
-            }
-        }
-
-        scope.launch {
-            while (isActive) {
-                delay(PLAIN_LOOP_DELAY_MS)
-                val state = mediaTracker.state.value
-                if (state.isPlaying && state.status == LyricsStatus.PLAIN_ONLY && state.lines.isNotEmpty()) {
-                    throttledNotifyChildren(state)
-                }
             }
         }
 
@@ -177,7 +157,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
             }
             LyricsStatus.ERROR -> {
                 addTrackHeader(state, items)
-                items.add(buildTextItem("error", "Error loading lyrics"))
+                items.add(buildTextItem("error", "No connection · lyrics will load when back online"))
             }
             LyricsStatus.FOUND -> {
                 addTrackHeader(state, items)
@@ -189,28 +169,12 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
                 if (state.lines.isEmpty()) {
                     items.add(buildTextItem("empty", "♪"))
                 } else {
-                    val durationMs = state.track?.durationMs ?: 0
-                    val posMs = try {
-                        mediaTracker.getCurrentPositionMs().coerceAtLeast(0)
-                    } catch (_: Exception) { 0L }
-
-                    val estimatedIdx = if (durationMs > 0) {
-                        ((posMs.toFloat() / durationMs) * state.lines.size).toInt()
-                            .coerceIn(0, state.lines.size - 1)
-                    } else { 0 }
-
-                    val half = PLAIN_WINDOW_SIZE / 2
-                    val winStart = maxOf(0, estimatedIdx - half)
-                    val winEnd = minOf(state.lines.size, winStart + PLAIN_WINDOW_SIZE)
-                    val adjStart = maxOf(0, winEnd - PLAIN_WINDOW_SIZE)
-
-                    for (i in adjStart until winEnd) {
-                        val text = state.lines[i].text.ifBlank { "♪" }
-                        val trans = state.translatedLines?.getOrNull(i)?.takeIf { it.isNotBlank() }
-                        items.add(buildTextItem("line_$i", "    $text", pad = true, subtitle = trans))
+                    // Unsynced: the whole text, scrolled by hand (the list is not refreshed while
+                    // the song plays, so the reading position stays put).
+                    state.lines.forEachIndexed { i, line ->
+                        items.add(buildTextItem("line_$i", "    ${line.text.ifBlank { "♪" }}", pad = true))
                     }
                 }
-                items.add(buildBrowsableItem(SYNC_MENU_ID, "⟳ Sync", "Adjust offset"))
             }
         }
 
@@ -221,8 +185,9 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
         state: LyricsState,
         items: MutableList<MediaBrowserCompat.MediaItem>
     ) {
-        val sign = if (aaOffsetMs >= 0) "+" else ""
-        items.add(buildTextItem("sync_offset", "AA Offset: ${sign}${aaOffsetMs}ms"))
+        val offset = state.offsetMs
+        val sign = if (offset >= 0) "+" else ""
+        items.add(buildTextItem("sync_offset", "Song offset: ${sign}${offset}ms"))
 
         if (state.lines.isNotEmpty()) {
             val posMs = getAaPositionMs()
@@ -242,14 +207,12 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
             } else {
                 curLine?.text ?: "♪"
             }
-            val curTrans = state.translatedLines?.getOrNull(idx)?.takeIf { it.isNotBlank() }
-            items.add(buildTextItem("sync_cur", "▶  $curText", pad = true, subtitle = curTrans))
-            val nextTrans = state.translatedLines?.getOrNull(idx + 1)?.takeIf { it.isNotBlank() }
-            items.add(buildTextItem("sync_next", "    ${state.lines.getOrNull(idx + 1)?.text ?: ""}", pad = true, subtitle = nextTrans))
+            items.add(buildTextItem("sync_cur", "▶  $curText", pad = true))
+            items.add(buildTextItem("sync_next", "    ${state.lines.getOrNull(idx + 1)?.text ?: ""}", pad = true))
         }
 
-        items.add(buildTextItem(SYNC_MINUS_ID, "⏪  − 50ms"))
-        items.add(buildTextItem(SYNC_PLUS_ID, "⏩  + 50ms"))
+        items.add(buildTextItem(SYNC_MINUS_ID, "⏪  − ${SYNC_STEP_MS}ms"))
+        items.add(buildTextItem(SYNC_PLUS_ID, "⏩  + ${SYNC_STEP_MS}ms"))
     }
 
     private fun addTrackHeader(
@@ -263,7 +226,8 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
             val posMs = try {
                 mediaTracker.getCurrentPositionMs().coerceAtLeast(0)
             } catch (_: Exception) { -1L }
-            if (posMs >= 0 && track.durationMs > 0) {
+            // Plain lyrics: the list is not refreshed while playing, so the time would go stale.
+            if (posMs >= 0 && track.durationMs > 0 && state.status != LyricsStatus.PLAIN_ONLY) {
                 append("  ·  ")
                 append(formatTime(posMs))
                 append(" / ")
@@ -330,17 +294,15 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
                 line.text.ifBlank { "♪" }
             }
 
-            val trans = state.translatedLines?.getOrNull(i)?.takeIf { it.isNotBlank() }
-            items.add(buildTextItem("line_$i", "$prefix$text", pad = true, subtitle = trans))
+            items.add(buildTextItem("line_$i", "$prefix$text", pad = true))
         }
     }
 
-    private fun buildTextItem(id: String, text: String, pad: Boolean = false, subtitle: String? = null): MediaBrowserCompat.MediaItem {
+    private fun buildTextItem(id: String, text: String, pad: Boolean = false): MediaBrowserCompat.MediaItem {
         val title = if (pad) text.padEnd(PAD_WIDTH) else text
         val builder = MediaDescriptionCompat.Builder()
             .setMediaId(id)
             .setTitle(title)
-        if (!subtitle.isNullOrBlank()) builder.setSubtitle(subtitle)
         return MediaBrowserCompat.MediaItem(
             builder.build(),
             MediaBrowserCompat.MediaItem.FLAG_PLAYABLE
@@ -359,15 +321,13 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
     }
 
     private fun lyricsTypeLabel(state: LyricsState): String {
-        val lang = state.detectedLanguage?.uppercase()
-        val suffix = if (lang != null) " · $lang" else ""
         return when (state.status) {
             LyricsStatus.FOUND -> {
                 val hasKaraoke = state.lines.any { it.words.isNotEmpty() }
-                if (hasKaraoke && aaKaraokeEnabled) "⟳ Karaoke$suffix" else "⟳ Synced$suffix"
+                if (hasKaraoke && aaKaraokeEnabled) "⟳ Karaoke" else "⟳ Synced"
             }
-            LyricsStatus.PLAIN_ONLY -> "⟳ Not synced$suffix"
-            else -> "⟳ Sync"
+            LyricsStatus.PLAIN_ONLY -> "Not synced"
+            else -> ""
         }
     }
 
@@ -375,7 +335,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
 
     private fun getAaPositionMs(): Long {
         return try {
-            mediaTracker.getCurrentPositionMs() + aaOffsetMs
+            mediaTracker.getCurrentPositionMs() // includes the song's sync offset
         } catch (_: Exception) {
             0L
         }
@@ -447,26 +407,19 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
                 } else {
                     line.text
                 }
-                val trans = state.translatedLines?.getOrNull(lineIdx)?.takeIf { it.isNotBlank() }
-                return if (trans != null) "$original\n$trans" else original
+                return original
             }
         }
 
         if (state.status == LyricsStatus.PLAIN_ONLY && state.lines.isNotEmpty()) {
-            val durationMs = state.track?.durationMs ?: 0
-            val idx = if (durationMs > 0) {
-                ((posMs.toFloat() / durationMs) * state.lines.size).toInt()
-                    .coerceIn(0, state.lines.size - 1)
-            } else { 0 }
-            val original = state.lines[idx].text
-            val trans = state.translatedLines?.getOrNull(idx)?.takeIf { it.isNotBlank() }
-            return if (trans != null) "$original\n$trans" else original
+            // No timing: guessing the line from the song position was often wrong.
+            return "Lyrics not synced · open Lyrics to read"
         }
 
         return when (state.status) {
             LyricsStatus.LOADING -> "Loading lyrics…"
             LyricsStatus.NOT_FOUND -> "No lyrics found"
-            LyricsStatus.ERROR -> "Error loading lyrics"
+            LyricsStatus.ERROR -> "No connection"
             else -> ""
         }
     }
@@ -571,23 +524,17 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
                 PlaybackStateCompat.ACTION_SEEK_TO
             )
 
-        // Copia los botones extra de la app de música (p. ej. "Me gusta" de Spotify)
-        // para que aparezcan también en Android Auto mientras se ven las letras.
+        // Mirror the music app's extra buttons (e.g. Spotify's "like") so they stay
+        // available on Android Auto while the lyrics are shown.
         mirroredCustomActions().forEach { builder.addCustomAction(it) }
 
         return builder.build()
     }
 
-    // --- Botones extra copiados de la app de música (favoritos, aleatorio, etc.) ---
+    // --- Extra buttons mirrored from the music app (like, shuffle...) ---
 
     private fun mirroredCustomActions(): List<PlaybackStateCompat.CustomAction> {
-        val source = try {
-            getActiveMediaController()?.playbackState?.customActions
-        } catch (_: Exception) {
-            null
-        } ?: return emptyList()
-
-        return source.mapNotNull { action ->
+        return mediaTracker.customActions.mapNotNull { action ->
             val name = action.name?.toString()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             PlaybackStateCompat.CustomAction.Builder(action.action, name, iconFor(action.action, name))
                 .setExtras(action.extras)
@@ -595,8 +542,8 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
         }
     }
 
-    // Los íconos de la otra app no se pueden usar desde aquí, así que se elige
-    // uno propio según el nombre o el id del botón.
+    // The other app's icons cannot be used from here: pick one of ours from the button's
+    // name or id (the words include Spanish names some music apps use).
     private fun iconFor(actionId: String, name: String): Int {
         val text = "$actionId $name".lowercase()
         val isLike = listOf("like", "heart", "favor", "save", "library", "gusta", "guardar", "biblioteca", "colecci")
@@ -626,26 +573,14 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
         val lines = state.lines
         if (lines.isEmpty()) return WindowInfo(-1, -1, -1)
 
-        val isPlain = state.status == LyricsStatus.PLAIN_ONLY
-        val currentIdx = if (isPlain) {
-            val durationMs = state.track?.durationMs ?: 0
-            val posMs = try {
-                mediaTracker.getCurrentPositionMs().coerceAtLeast(0)
-            } catch (_: Exception) { 0L }
-            if (durationMs > 0) {
-                ((posMs.toFloat() / durationMs) * lines.size).toInt()
-                    .coerceIn(0, lines.size - 1)
-            } else 0
-        } else {
-            val posMs = getAaPositionMs()
-            findLineIndex(lines, posMs).coerceAtLeast(0)
-        }
+        // Plain lyrics: the whole list, which must not change while the song plays.
+        if (state.status == LyricsStatus.PLAIN_ONLY) return WindowInfo(0, lines.size, -1)
 
-        val winSize = if (isPlain) PLAIN_WINDOW_SIZE else WINDOW_SIZE
-        val half = winSize / 2
+        val currentIdx = findLineIndex(lines, getAaPositionMs()).coerceAtLeast(0)
+        val half = WINDOW_SIZE / 2
         val windowStart = maxOf(0, currentIdx - half)
-        val windowEnd = minOf(lines.size, windowStart + winSize)
-        val adjustedStart = maxOf(0, windowEnd - winSize)
+        val windowEnd = minOf(lines.size, windowStart + WINDOW_SIZE)
+        val adjustedStart = maxOf(0, windowEnd - WINDOW_SIZE)
         return WindowInfo(adjustedStart, windowEnd, currentIdx)
     }
 
@@ -711,50 +646,34 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
 
     // --- Transport controls ---
 
-    private fun getActiveMediaController(): MediaController? {
-        val sessionManager = getSystemService(MEDIA_SESSION_SERVICE)
-            as? android.media.session.MediaSessionManager ?: return null
-        return try {
-            val component = android.content.ComponentName(
-                this, com.autolyrics.media.MediaListenerService::class.java
-            )
-            sessionManager.getActiveSessions(component)
-                .firstOrNull { it.packageName != packageName && it.playbackState?.state == PlaybackState.STATE_PLAYING }
-                ?: sessionManager.getActiveSessions(component)
-                    .firstOrNull { it.packageName != packageName }
-        } catch (_: SecurityException) {
-            null
-        }
-    }
-
     private inner class SessionCallback : MediaSessionCompat.Callback() {
         override fun onPlay() {
-            getActiveMediaController()?.transportControls?.play()
+            mediaTracker.play()
         }
 
         override fun onPause() {
-            getActiveMediaController()?.transportControls?.pause()
+            mediaTracker.pause()
         }
 
         override fun onSkipToNext() {
-            getActiveMediaController()?.transportControls?.skipToNext()
+            mediaTracker.skipToNext()
         }
 
         override fun onSkipToPrevious() {
-            getActiveMediaController()?.transportControls?.skipToPrevious()
+            mediaTracker.skipToPrevious()
         }
 
         override fun onStop() {
-            getActiveMediaController()?.transportControls?.stop()
+            mediaTracker.stop()
         }
 
         override fun onSeekTo(pos: Long) {
-            getActiveMediaController()?.transportControls?.seekTo(pos)
+            mediaTracker.seekTo(pos)
         }
 
         override fun onCustomAction(action: String?, extras: Bundle?) {
             if (action == null) return
-            getActiveMediaController()?.transportControls?.sendCustomAction(action, extras)
+            mediaTracker.sendCustomAction(action, extras)
             refreshPlaybackStateSoon()
         }
 
@@ -762,10 +681,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
             if (mediaId == null) return
 
             if (mediaId == SYNC_MINUS_ID || mediaId == SYNC_PLUS_ID) {
-                if (mediaId == SYNC_MINUS_ID) aaOffsetMs -= SYNC_STEP_MS
-                else aaOffsetMs += SYNC_STEP_MS
-                getSharedPreferences("auto_lyrics_prefs", MODE_PRIVATE)
-                    .edit().putLong("aa_offset_ms", aaOffsetMs).apply()
+                mediaTracker.adjustOffset(if (mediaId == SYNC_MINUS_ID) -SYNC_STEP_MS else SYNC_STEP_MS)
                 notifyChildrenChanged(ROOT_ID)
                 notifyChildrenChanged(SYNC_MENU_ID)
                 return
@@ -777,7 +693,8 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
             if (state.status != LyricsStatus.FOUND) return
             val line = state.lines.getOrNull(index) ?: return
             if (line.timeMs > 0) {
-                getActiveMediaController()?.transportControls?.seekTo(line.timeMs)
+                // Lyrics time = player position + offset.
+                mediaTracker.seekTo(line.timeMs - state.offsetMs)
             }
         }
     }

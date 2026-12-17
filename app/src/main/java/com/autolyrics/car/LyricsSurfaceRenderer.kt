@@ -316,12 +316,12 @@ class LyricsSurfaceRenderer(
 
         // Status messages instead of lyrics.
         val message = when (state.status) {
-            LyricsStatus.NO_MEDIA -> "Reproduce música para ver la letra"
-            LyricsStatus.LOADING -> "Buscando letra…"
-            LyricsStatus.NOT_FOUND -> "No se encontró la letra"
-            LyricsStatus.ERROR -> "Error al buscar la letra"
-            LyricsStatus.PLAIN_ONLY -> if (state.lines.isEmpty()) "No se encontró la letra" else null
-            LyricsStatus.FOUND -> if (state.lines.isEmpty()) "Buscando letra…" else null
+            LyricsStatus.NO_MEDIA -> "Play a song to see the lyrics"
+            LyricsStatus.LOADING -> "Loading lyrics…"
+            LyricsStatus.NOT_FOUND -> "No lyrics found"
+            LyricsStatus.ERROR -> "No connection · lyrics will load when back online"
+            LyricsStatus.PLAIN_ONLY -> if (state.lines.isEmpty()) "No lyrics found" else null
+            LyricsStatus.FOUND -> if (state.lines.isEmpty()) "Loading lyrics…" else null
         }
         if (message != null) {
             otherPaint.textSize = 6f * u
@@ -482,7 +482,7 @@ class LyricsSurfaceRenderer(
                 textSize = size
                 color = withAlpha(textColor, 0.92f)
             }
-            plainLayouts = listOf(layout("LETRA SIN SINCRONIZAR · DESLIZA PARA LEER", header, width, 2)) +
+            plainLayouts = listOf(layout("LYRICS NOT SYNCED · SWIPE TO READ", header, width, 2)) +
                 state.lines.map { layout(it.text.trim().ifEmpty { " " }, body, width, Int.MAX_VALUE) }
         }
         val gap = 1.4f * u

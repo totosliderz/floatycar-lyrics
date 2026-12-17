@@ -89,20 +89,29 @@
                 android:focusable="true" />
         </LinearLayout>
 
-        <!-- Lyrics: several lines, as many as fit in the window -->
-        <TextView
-            android:id="@+id/tv_floating_lyric"
+        <!-- Lyrics: synced = as many lines as fit; plain = the whole text, scrolled by hand -->
+        <ScrollView
+            android:id="@+id/sv_floating_lyric"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
-            android:text="Play a song to see lyrics"
-            android:textColor="#FFD54F"
-            android:textSize="14sp"
-            android:fontFamily="sans-serif"
-            android:gravity="center"
-            android:lineSpacingMultiplier="1.1"
-            android:paddingTop="2dp"
-            android:paddingBottom="2dp" />
+            android:fillViewport="true"
+            android:scrollbars="vertical"
+            android:fadeScrollbars="true">
+
+            <TextView
+                android:id="@+id/tv_floating_lyric"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Play a song to see lyrics"
+                android:textColor="#FFD54F"
+                android:textSize="14sp"
+                android:fontFamily="sans-serif"
+                android:gravity="center"
+                android:lineSpacingMultiplier="1.1"
+                android:paddingTop="2dp"
+                android:paddingBottom="2dp" />
+        </ScrollView>
 
         <!-- Persistent Media Controls Bar (Shown when Controles toggle is ON) -->
         <LinearLayout

@@ -3,20 +3,14 @@ package com.autolyrics.lyrics
 import com.google.gson.Gson
 import com.google.gson.annotations.SerializedName
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.util.concurrent.TimeUnit
 
 object SyncLrcClient {
 
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(5, TimeUnit.SECONDS)
-        .readTimeout(10, TimeUnit.SECONDS)
-        .build()
+    private val client get() = Http.client
 
     private val gson = Gson()
     private const val BASE_URL = "https://synclrc.tharuk.pro"
-    private const val USER_AGENT = "AutoLyrics v1.4 (https://github.com/efrayim-dev/auto-lyrics)"
 
     data class SyncLrcResponse(
         @SerializedName("id") val id: String?,
@@ -64,7 +58,6 @@ object SyncLrcClient {
 
         val request = Request.Builder()
             .url(url)
-            .header("User-Agent", USER_AGENT)
             .build()
 
         return try {

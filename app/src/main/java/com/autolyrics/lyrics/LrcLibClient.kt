@@ -4,20 +4,14 @@ import com.google.gson.Gson
 import com.google.gson.annotations.SerializedName
 import com.google.gson.reflect.TypeToken
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.util.concurrent.TimeUnit
 
 object LrcLibClient {
 
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
-        .build()
+    private val client get() = Http.client
 
     private val gson = Gson()
     private const val BASE_URL = "https://lrclib.net/api"
-    private const val USER_AGENT = "AutoLyrics v1.0 (https://github.com/user/auto-lyrics)"
 
     data class LrcLibResponse(
         @SerializedName("id") val id: Int?,
@@ -98,7 +92,6 @@ object LrcLibClient {
 
         val request = Request.Builder()
             .url(urlBuilder.build())
-            .header("User-Agent", USER_AGENT)
             .build()
 
         return try {
@@ -133,7 +126,6 @@ object LrcLibClient {
     private fun search(url: okhttp3.HttpUrl): List<LrcLibResponse> {
         val request = Request.Builder()
             .url(url)
-            .header("User-Agent", USER_AGENT)
             .build()
 
         return try {

@@ -2,6 +2,9 @@ package com.autolyrics.media
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.graphics.Bitmap
 import android.media.MediaMetadata
 import android.media.session.MediaController
@@ -12,7 +15,7 @@ import android.os.SystemClock
 import com.autolyrics.lyrics.LrcLibClient
 import com.autolyrics.lyrics.LrcParser
 import com.autolyrics.lyrics.LyricsCache
-import com.autolyrics.lyrics.LyricsTranslator
+import com.autolyrics.lyrics.LyricsOvhClient
 import com.autolyrics.lyrics.MetadataCleaner
 import com.autolyrics.lyrics.SyncLrcClient
 import com.autolyrics.model.LyricLine
@@ -35,6 +38,12 @@ class MediaTracker private constructor(context: Context) {
         context.getSharedPreferences("auto_lyrics_prefs", Context.MODE_PRIVATE)
     private val lyricsCache = LyricsCache(context)
 
+    /** Sync offset per song ("title|artist" -> ms): the delay usually depends on the song. */
+    private val offsetPrefs: SharedPreferences =
+        context.getSharedPreferences("lyrics_offsets", Context.MODE_PRIVATE)
+    private val connectivity =
+        context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+
     private val _state = MutableStateFlow(LyricsState())
     val state: StateFlow<LyricsState> = _state.asStateFlow()
 
@@ -45,15 +54,43 @@ class MediaTracker private constructor(context: Context) {
     private var fetchJob: Job? = null
     private var prefetchJob: Job? = null
     private var artJob: Job? = null
-    private var translationJob: Job? = null
     private var pendingTrack: TrackInfo? = null
     private var pendingArt: Bitmap? = null
     private var lyricsOffsetMs: Long = 0L
 
     init {
-        lyricsOffsetMs = prefs.getLong("lyrics_offset_ms", 0L)
-        _state.value = _state.value.copy(offsetMs = lyricsOffsetMs)
+        // Older versions kept one global offset (and a separate Android Auto one): no longer used.
+        prefs.edit().remove("lyrics_offset_ms").remove("aa_offset_ms")
+            .remove("translation_enabled").apply()
+
+        // When the connection comes back (e.g. after a tunnel), retry a search that failed.
+        try {
+            connectivity.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    handler.post {
+                        val st = _state.value
+                        val track = st.track
+                        if (track != null && st.status == LyricsStatus.ERROR) {
+                            _state.value = st.copy(status = LyricsStatus.LOADING)
+                            fetchLyrics(track)
+                        }
+                    }
+                }
+            })
+        } catch (_: Exception) { }
     }
+
+    private fun isOnline(): Boolean = try {
+        connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+            ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+    } catch (_: Exception) {
+        true // unknown: try anyway
+    }
+
+    private fun offsetKey(track: TrackInfo) =
+        "${track.title.lowercase().trim()}|${track.artist.lowercase().trim()}"
+
+    private fun loadOffset(track: TrackInfo): Long = offsetPrefs.getLong(offsetKey(track), 0L)
 
     private val positionChecker = object : Runnable {
         override fun run() {
@@ -70,18 +107,17 @@ class MediaTracker private constructor(context: Context) {
         val current = _state.value.track
         if (track.title == current?.title && track.artist == current.artist) return@Runnable
 
-        translationJob?.cancel()
+        lyricsOffsetMs = loadOffset(track)
         _state.value = _state.value.copy(
             track = track,
+            offsetMs = lyricsOffsetMs,
             lines = emptyList(),
             currentIndex = -1,
             currentWordIndex = -1,
             status = LyricsStatus.LOADING,
             source = "",
             albumArt = art,
-            albumColors = null,
-            translatedLines = null,
-            detectedLanguage = null
+            albumColors = null
         )
         fetchLyrics(track)
         extractAlbumColors(art)
@@ -104,19 +140,10 @@ class MediaTracker private constructor(context: Context) {
         }
     }
 
-    fun adjustOffset(deltaMs: Long) {
-        lyricsOffsetMs += deltaMs
-        prefs.edit().putLong("lyrics_offset_ms", lyricsOffsetMs).apply()
-        _state.value = _state.value.copy(offsetMs = lyricsOffsetMs)
-        updateCurrentPosition()
-    }
+    /** Moves the lyrics of the current song earlier (negative) or later; saved for this song. */
+    fun adjustOffset(deltaMs: Long) = setOffset(lyricsOffsetMs + deltaMs)
 
-    fun resetOffset() {
-        lyricsOffsetMs = 0L
-        prefs.edit().putLong("lyrics_offset_ms", 0L).apply()
-        _state.value = _state.value.copy(offsetMs = lyricsOffsetMs)
-        updateCurrentPosition()
-    }
+    fun resetOffset() = setOffset(0L)
 
     fun resumePlayback() {
         activeController?.transportControls?.play()
@@ -144,9 +171,43 @@ class MediaTracker private constructor(context: Context) {
         activeController?.transportControls?.skipToPrevious()
     }
 
+    fun play() {
+        activeController?.transportControls?.play()
+    }
+
+    fun pause() {
+        activeController?.transportControls?.pause()
+    }
+
+    fun stop() {
+        activeController?.transportControls?.stop()
+    }
+
+    /** Seeks the music app to [positionMs] of the song (player time, without the sync offset). */
+    fun seekTo(positionMs: Long) {
+        activeController?.transportControls?.seekTo(positionMs.coerceAtLeast(0L))
+    }
+
+    /** Extra buttons of the music app (like, shuffle...), to mirror them on Android Auto. */
+    val customActions: List<PlaybackState.CustomAction>
+        get() = try {
+            activeController?.playbackState?.customActions ?: emptyList()
+        } catch (_: Exception) {
+            emptyList()
+        }
+
+    fun sendCustomAction(action: String, extras: android.os.Bundle?) {
+        activeController?.transportControls?.sendCustomAction(action, extras)
+    }
+
+    /** Sets the sync offset of the current song (the one that is playing) and saves it. */
     fun setOffset(ms: Long) {
         lyricsOffsetMs = ms
-        prefs.edit().putLong("lyrics_offset_ms", lyricsOffsetMs).apply()
+        _state.value.track?.let { track ->
+            offsetPrefs.edit().apply {
+                if (ms == 0L) remove(offsetKey(track)) else putLong(offsetKey(track), ms)
+            }.apply()
+        }
         _state.value = _state.value.copy(offsetMs = lyricsOffsetMs)
         updateCurrentPosition()
     }
@@ -211,7 +272,8 @@ class MediaTracker private constructor(context: Context) {
             handler.removeCallbacks(positionChecker)
             handler.removeCallbacks(trackChangeRunnable)
             artJob?.cancel()
-            _state.value = LyricsState(offsetMs = lyricsOffsetMs)
+            lyricsOffsetMs = 0L
+            _state.value = LyricsState()
             return
         }
 
@@ -291,53 +353,46 @@ class MediaTracker private constructor(context: Context) {
         fetchJob = scope.launch(Dispatchers.IO) {
             try {
                 val cached = lyricsCache.get(track.title, track.artist)
+                val cacheAge = lyricsCache.getAge(track.title, track.artist)
                 if (cached != null) {
                     val (lines, status, source) = cached
-                    withContext(Dispatchers.Main) {
-                        if (_state.value.track != track) return@withContext
-                        _state.value = _state.value.copy(
-                            lines = lines,
-                            currentIndex = -1,
-                            currentWordIndex = -1,
-                            status = status,
-                            source = "$source (cached)"
-                        )
-                        if (status == LyricsStatus.FOUND) {
-                            updateCurrentPosition()
+                    val maxAge = if (status == LyricsStatus.NOT_FOUND) NOT_FOUND_REFRESH_MS else CACHE_REFRESH_MS
+                    val fresh = cacheAge < maxAge
+                    // An old "not found" is searched again instead of being shown.
+                    if (status != LyricsStatus.NOT_FOUND || fresh) {
+                        withContext(Dispatchers.Main) {
+                            if (_state.value.track != track) return@withContext
+                            showResult(lines, status, if (source.isEmpty()) "" else "$source (cached)")
                         }
-                        translateIfNeeded(lines, track)
                     }
-
-                    val cacheAge = lyricsCache.getAge(track.title, track.artist)
-                    if (cacheAge < CACHE_REFRESH_MS) {
+                    if (fresh) {
                         prefetchNextSong()
                         return@launch
                     }
+                }
+
+                if (!isOnline()) {
+                    withContext(Dispatchers.Main) { showOffline(track, hasCached = cached != null) }
+                    return@launch
                 }
 
                 val result = fetchBest(track)
 
                 withContext(Dispatchers.Main) {
                     if (_state.value.track != track) return@withContext
-
-                    if (result != null) {
-                        lyricsCache.put(track.title, track.artist, result.lines, result.status, result.source)
-                        _state.value = _state.value.copy(
-                            lines = result.lines,
-                            currentIndex = -1,
-                            currentWordIndex = -1,
-                            status = result.status,
-                            source = result.source
-                        )
-                        if (result.status == LyricsStatus.FOUND) {
-                            updateCurrentPosition()
+                    when {
+                        result != null -> {
+                            lyricsCache.put(track.title, track.artist, result.lines, result.status, result.source)
+                            showResult(result.lines, result.status, result.source)
                         }
-                        translateIfNeeded(result.lines, track)
-                    } else if (cached == null) {
-                        _state.value = _state.value.copy(
-                            status = LyricsStatus.NOT_FOUND,
-                            source = ""
-                        )
+                        // Nothing found, but maybe only because the connection dropped meanwhile.
+                        !isOnline() -> showOffline(track, hasCached = cached != null)
+                        cached == null || cached.second == LyricsStatus.NOT_FOUND -> {
+                            // Remember for a day, so the song is not searched on every play.
+                            lyricsCache.put(track.title, track.artist, emptyList(), LyricsStatus.NOT_FOUND, "")
+                            showResult(emptyList(), LyricsStatus.NOT_FOUND, "")
+                        }
+                        else -> Unit // keep the (older) cached lyrics already shown
                     }
                 }
 
@@ -347,14 +402,28 @@ class MediaTracker private constructor(context: Context) {
             } catch (_: Exception) {
                 withContext(Dispatchers.Main) {
                     if (_state.value.track == track && _state.value.status == LyricsStatus.LOADING) {
-                        _state.value = _state.value.copy(
-                            status = LyricsStatus.ERROR,
-                            source = ""
-                        )
+                        _state.value = _state.value.copy(status = LyricsStatus.ERROR, source = "")
                     }
                 }
             }
         }
+    }
+
+    private fun showResult(lines: List<LyricLine>, status: LyricsStatus, source: String) {
+        _state.value = _state.value.copy(
+            lines = lines,
+            currentIndex = -1,
+            currentWordIndex = -1,
+            status = status,
+            source = source
+        )
+        if (status == LyricsStatus.FOUND) updateCurrentPosition()
+    }
+
+    /** No connection: keep cached lyrics if shown, else ERROR (retried when the network returns). */
+    private fun showOffline(track: TrackInfo, hasCached: Boolean) {
+        if (_state.value.track != track || hasCached) return
+        _state.value = _state.value.copy(status = LyricsStatus.ERROR, source = "")
     }
 
     private fun prefetchNextSong() {
@@ -411,7 +480,13 @@ class MediaTracker private constructor(context: Context) {
         if (syncLrc?.status == LyricsStatus.FOUND) return syncLrc
         val lrcLib = fetchFromLrcLib(track)
         if (lrcLib?.status == LyricsStatus.FOUND) return lrcLib
-        return syncLrc ?: lrcLib
+        // No synced lyrics anywhere: plain lyrics from SyncLRC or LRCLIB, else from lyrics.ovh.
+        return syncLrc ?: lrcLib ?: fetchFromLyricsOvh(track)
+    }
+
+    private fun fetchFromLyricsOvh(track: TrackInfo): FetchResult? {
+        val text = LyricsOvhClient.getLyrics(track.title, track.artist) ?: return null
+        return plainResult(text, "lyrics.ovh · Plain")
     }
 
     private fun fetchFromSyncLrc(track: TrackInfo): FetchResult? {
@@ -477,26 +552,9 @@ class MediaTracker private constructor(context: Context) {
         return if (lines.isNotEmpty()) FetchResult(lines, LyricsStatus.PLAIN_ONLY, source) else null
     }
 
-    private fun translateIfNeeded(lines: List<LyricLine>, track: TrackInfo) {
-        if (!prefs.getBoolean("translation_enabled", true)) return
-        translationJob?.cancel()
-        translationJob = scope.launch(Dispatchers.IO) {
-            try {
-                val result = LyricsTranslator.translateLines(lines) ?: return@launch
-                withContext(Dispatchers.Main) {
-                    if (_state.value.track == track) {
-                        _state.value = _state.value.copy(
-                            translatedLines = result.translatedLines,
-                            detectedLanguage = result.detectedLanguage
-                        )
-                    }
-                }
-            } catch (_: Exception) { }
-        }
-    }
-
     companion object {
         private const val CACHE_REFRESH_MS = 7L * 24 * 60 * 60 * 1000
+        private const val NOT_FOUND_REFRESH_MS = 24L * 60 * 60 * 1000
         private val LRC_TAG = Regex("""\[[^\]]*]""")
         private val WORD_TAG = Regex("""<\d{1,2}:\d{2}(\.\d{1,3})?>""")
 

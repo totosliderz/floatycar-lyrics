@@ -136,7 +136,7 @@ class PerformanceActivity : AppCompatActivity() {
             }
             LyricsStatus.ERROR -> {
                 prevLine.text = ""
-                currentLine.text = "Error loading lyrics"
+                currentLine.text = "No connection"
                 nextLine.text = ""
             }
             LyricsStatus.PLAIN_ONLY -> {
